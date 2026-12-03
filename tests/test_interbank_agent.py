@@ -177,7 +177,9 @@ def test_in_progress_result_then_followup_once_and_in_graph_state():
         AIMessage(content="처리 중이에요."),
     ])
     app = build_graph(llm, orchestration, _Approve())
-    result = app.invoke({"messages": [HumanMessage(content="보내 줘")]}, config=CONFIG)
+    # 6단계: 금액 · 은행 · 계좌번호는 사용자 말에 있어야 승인 카드가 뜬다(출처 검사)
+    result = app.invoke({"messages": [HumanMessage(content="a1에서 902은행 110-123-0003 김철수님께 5만 원 보내 줘")]},
+                        config=CONFIG)
     assert result["__interrupt__"][0].value["card"]["받는 사람"] == "김철수"
     result = app.invoke(Command(resume="응"), config=CONFIG)
     tool_text = [m.content for m in result["messages"] if getattr(m, "tool_call_id", None) == "t1"][0]

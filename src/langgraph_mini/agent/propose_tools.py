@@ -36,9 +36,11 @@ from ..interbank.domain import (
     RecipientNotFoundError,
 )
 from ..orchestration.domain import ActionResult, NotOwnerError
+from ..orchestration.provenance import UnsourcedValueError
 from ..orchestration.service import OrchestrationService
 from .confirmation import propose_and_confirm
 from .context import get_context
+from .conversation import current_evidence, current_labels
 
 
 class TransferTarget(BaseModel):
@@ -128,6 +130,9 @@ _INTERBANK_ERROR_MESSAGES: dict[type[Exception], str] = {
     AccountNotFoundError: "계좌를 찾을 수 없습니다.",
 }
 
+# 출처 없는 값으로 실행형 도구를 불렀을 때(6단계) — 승인 카드 없음. 실패와 구별해 "확인 필요"로 시작한다.
+NEEDS_CONFIRMATION = "확인 필요"
+
 # "처리 중"(D2) 결과를 LLM 에게 줄 때의 문구 — 완료가 아니라는 것을 분명히.
 PENDING_NOTICE = (
     "처리 중 — 완료 아님. 받는 은행의 최종 결과를 아직 모릅니다. 확정되면 이 대화에 알림이 붙습니다. "
@@ -180,9 +185,15 @@ def build_tools(
     은행 API 안 부름). 그래프는 늘 켠다."""
     def _propose(action: str, params: dict, tool_call_id: str, config: RunnableConfig) -> str:
         ctx = get_context(config)
-        result = propose_and_confirm(
-            action, params, ctx, tool_call_id, orchestration, confirmation_llm
-        )
+        # 6단계: 이 대화(그래프 tools 노드가 걸어 둔 메시지 기록)의 값 출처 — 돈 · 받는 곳 값의 출처가 없으면
+        # Orchestration 이 승인 카드를 만들지 않는다(UnsourcedValueError → "확인 필요", LLM 이 사용자에게 되묻게).
+        try:
+            result = propose_and_confirm(
+                action, params, ctx, tool_call_id, orchestration, confirmation_llm,
+                evidence=current_evidence(), labels=current_labels(),
+            )
+        except UnsourcedValueError as exc:
+            return f"{NEEDS_CONFIRMATION}(UnsourcedValueError): {exc.message}"
         return _format_result(result, _revision_note_for(result, params, tool_call_id, ctx.thread_id))
 
     def _revision_note_for(

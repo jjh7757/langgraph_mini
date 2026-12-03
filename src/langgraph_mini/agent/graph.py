@@ -23,6 +23,7 @@ from langgraph.prebuilt import ToolNode
 from ..orchestration.service import OrchestrationService
 from .confirmation import classify_confirmation, resume_and_confirm
 from .context import get_context
+from .conversation import bind_conversation, evidence_from_messages
 from .propose_tools import build_tools
 
 RECOVERY_PREFIX = "(재시작 후 이어서 처리)"
@@ -106,8 +107,9 @@ def build_graph(llm, orchestration: OrchestrationService, confirmation_llm=None,
         request = min(pending, key=lambda r: r.created_at)
         reply = _latest_human_text(state["messages"])
 
+        evidence = evidence_from_messages(state["messages"])  # 6단계: 복구 중 수정 답의 출처 검사
         if reply is None:
-            result = resume_and_confirm(request, ctx, orchestration, confirmation_llm)
+            result = resume_and_confirm(request, ctx, orchestration, confirmation_llm, evidence=evidence)
             return {"messages": [AIMessage(content=_recovery_summary(request, result))]}
 
         decision = classify_confirmation(reply, request, confirmation_llm)
@@ -115,7 +117,8 @@ def build_graph(llm, orchestration: OrchestrationService, confirmation_llm=None,
             return {}
 
         result = resume_and_confirm(
-            request, ctx, orchestration, confirmation_llm, initial_decision=decision, initial_reply=reply
+            request, ctx, orchestration, confirmation_llm, initial_decision=decision, initial_reply=reply,
+            evidence=evidence,
         )
         return {"messages": [AIMessage(content=_recovery_summary(request, result))]}
 
@@ -130,10 +133,18 @@ def build_graph(llm, orchestration: OrchestrationService, confirmation_llm=None,
                   extract_reply_text(response.content), getattr(response, "id", None))
         return {"messages": [response]}
 
+    tool_node = ToolNode(tools)
+
+    def run_tools(state: MessagesState, config):
+        """ToolNode 그대로 — 다만 실행하는 동안 대화(메시지 기록)를 걸어 둔다(6단계): 실행형 도구가 값 출처
+        (agent/conversation.py)를 Orchestration 에 넘기려고. interrupt 재개로 다시 돌아도 같은 대화가 걸린다."""
+        with bind_conversation(state["messages"]):
+            return tool_node.invoke(state, config)
+
     graph = StateGraph(MessagesState)
     graph.add_node("check_recovery", check_recovery)
     graph.add_node("agent", agent)
-    graph.add_node("tools", ToolNode(tools))
+    graph.add_node("tools", run_tools)
 
     graph.add_edge(START, "check_recovery")
     graph.add_conditional_edges(

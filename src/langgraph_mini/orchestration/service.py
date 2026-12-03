@@ -31,6 +31,7 @@ from .domain import (
 from .followups import Followup, FollowupRepository
 from .params_hash import compute_params_hash
 from .pending_repository import PendingRepository
+from .provenance import Evidence, UnsourcedValueError, check as check_provenance
 from .trace import TraceRepository, now_iso, plain
 
 logger = logging.getLogger(__name__)
@@ -89,7 +90,15 @@ class OrchestrationService:
             return spec.execute(params, self._services)
 
     def propose(
-        self, action: str, params: dict, requester_id: str, thread_id: str, request_id: str
+        self,
+        action: str,
+        params: dict,
+        requester_id: str,
+        thread_id: str,
+        request_id: str,
+        *,
+        evidence: Evidence | None = None,
+        labels: dict[str, str] | None = None,
     ) -> PendingRequest:
         """실행형 1단계 — 제안만, 아직 도메인 서비스 호출 안 함.
         1) completed_repo.find_by_request_id(request_id) — 있으면 그대로 반환 (멱등성:
@@ -103,6 +112,10 @@ class OrchestrationService:
         4) required_params 확인 (없으면 MissingParamsError — "불완전한 요청" 안전망)
         5) spec.verify_owner(params, requester_id) — 실패 시 NotOwnerError
            (여기서 막히면 PendingRequest 자체를 안 만듦)
+        5-1) (6단계) evidence 를 주면 값 출처 검사(provenance.py) — 돈 · 받는 곳 값(spec.sourced)마다 이 대화의 사용자
+           말 · 도구 결과에 출처가 있는지. 없으면 UnsourcedValueError(승인 카드를 만들지 않음 — LLM 이 사용자에게 묻게).
+           에이전트(LLM 이 값을 고른 제안)는 늘 evidence 를 준다(agent/confirmation.py). 사람이 화면 칸에 직접 넣은 값
+           (REST /api/*)은 출처가 사람 자신이라 주지 않는다. 이미 있는 요청(1 · 2)은 검사하지 않는다 — 처음 제안 때 봤다.
         6) 새 PendingRequest(status=PENDING, params_hash = proposed_params_hash) 만들어
            pending_repo에 save, 반환
         """
@@ -121,6 +134,19 @@ class OrchestrationService:
         self._check_required_params(action, spec, params)
         with self._requester_scope(requester_id):
             spec.verify_owner(params, requester_id)
+        if evidence is not None and spec.sourced is not None:
+            problems = check_provenance(spec.sourced(params), evidence, self._own_account_check(requester_id))
+            if problems:
+                self.note_event(
+                    request_id,
+                    "unsourced",
+                    thread_id=thread_id,
+                    requester_id=requester_id,
+                    action=action,
+                    params=params,
+                    problems=[p.text() for p in problems],
+                )
+                raise UnsourcedValueError(problems)
 
         request = PendingRequest(
             request_id=request_id,
@@ -130,6 +156,7 @@ class OrchestrationService:
             params=params,
             params_hash=proposed_hash,
             proposed_params_hash=proposed_hash,
+            labels=dict(labels or {}),
         )
         self._pending_repo.save(request)
         self.note_event(
@@ -143,12 +170,16 @@ class OrchestrationService:
         )
         return request
 
-    def revise(self, request_id: str, new_params: dict, requester_id: str) -> PendingRequest:
+    def revise(
+        self, request_id: str, new_params: dict, requester_id: str, *, evidence: Evidence | None = None
+    ) -> PendingRequest:
         """승인 전 수정 ("아니, 5만 원만"). 새 요청을 만들지 않고 기존 것의 params만 바꿈.
         1) pending_repo.find_by_id(request_id) — 없으면 PendingRequestNotFoundError
         2) status != PENDING이면 PendingRequestNotPendingError (이미 끝난 건 못 고침)
         3) request.params를 new_params로 부분 병합(update) — 언급 안 된 필드는 유지
         4) spec.verify_owner(병합된 params, requester_id) 재검증 (대상 자체가 바뀔 수도 있음)
+        4-1) (6단계) evidence(사용자가 고친 답을 더한 것)를 주면 바뀐 돈 · 받는 곳 값의 출처 검사 — 없으면
+           UnsourcedValueError(요청은 그대로 — 바꾸지 않음)
         5) params_hash 갱신(proposed_params_hash 는 그대로), save 후 반환 — Agent가 이걸로 전체
            내용을 다시 보여주고 재승인 받음
         """
@@ -161,6 +192,16 @@ class OrchestrationService:
         spec = self._get_spec(request.action)
         with self._requester_scope(requester_id):
             spec.verify_owner(merged_params, requester_id)
+        if evidence is not None and spec.sourced is not None and not unchanged:
+            before = _claimed(spec.sourced(request.params))
+            changed = spec.sourced(merged_params)
+            changed.amounts = [c for c in changed.amounts if c.alternatives not in before]
+            changed.accounts = [c for c in changed.accounts if c.value not in before]
+            changed.banks = [b for b in changed.banks if b[1] not in before]
+            problems = check_provenance(changed, evidence, self._own_account_check(requester_id))
+            if problems:
+                self.note_event(request_id, "unsourced", params=merged_params, problems=[p.text() for p in problems])
+                raise UnsourcedValueError(problems)
 
         request.params = merged_params
         request.params_hash = compute_params_hash(request.action, merged_params)
@@ -367,11 +408,32 @@ class OrchestrationService:
         if missing:
             raise MissingParamsError(action, missing)
 
+    def _own_account_check(self, requester_id: str):
+        """출처 검사용: 이 계좌가 요청자 본인 것인가(계좌 조회 액션의 소유권 검사를 그대로 — 은행 백엔드는 은행에 묻는다)."""
+        spec = self._actions.get("account.get_account")
+        if spec is None:
+            return None
+
+        def is_own(account_id: str) -> bool:
+            try:
+                with self._requester_scope(requester_id):
+                    spec.verify_owner({"account_id": account_id}, requester_id)
+            except Exception:  # noqa: BLE001 — 남의 계좌 · 없는 계좌 · 조회 실패는 모두 "본인 계좌 아님"
+                return False
+            return True
+
+        return is_own
+
     def _find_pending_if_exists(self, request_id: str) -> PendingRequest | None:
         try:
             return self._pending_repo.find_by_id(request_id)
         except PendingRequestNotFoundError:
             return None
+
+
+def _claimed(sourced) -> set:
+    """출처 검사 대상 값들(수정 전) — revise 는 바뀐 값만 다시 본다."""
+    return {c.alternatives for c in sourced.amounts} | {c.value for c in sourced.accounts} | {b[1] for b in sourced.banks}
 
 
 def _result_fields(result: ActionResult) -> dict:

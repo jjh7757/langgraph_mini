@@ -19,7 +19,7 @@ class SqlCompletedRequestRepository:
         row = conn.execute(
             """
             SELECT request_id, thread_id, requester_id, action, params, status, result,
-                   created_at, resolved_at, params_hash, proposed_params_hash
+                   created_at, resolved_at, params_hash, proposed_params_hash, labels
             FROM completed_requests WHERE request_id = %s
             """,
             (request_id,),
@@ -31,7 +31,7 @@ class SqlCompletedRequestRepository:
         rows = conn.execute(
             """
             SELECT request_id, thread_id, requester_id, action, params, status, result,
-                   created_at, resolved_at, params_hash, proposed_params_hash
+                   created_at, resolved_at, params_hash, proposed_params_hash, labels
             FROM completed_requests WHERE thread_id = %s
             """,
             (thread_id,),
@@ -44,15 +44,16 @@ class SqlCompletedRequestRepository:
             """
             INSERT INTO completed_requests
                 (request_id, thread_id, requester_id, action, params, status, result,
-                 created_at, resolved_at, params_hash, proposed_params_hash)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                 created_at, resolved_at, params_hash, proposed_params_hash, labels)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (request_id) DO UPDATE
                 SET status = EXCLUDED.status,
                     params = EXCLUDED.params,
                     result = EXCLUDED.result,
                     resolved_at = EXCLUDED.resolved_at,
                     params_hash = EXCLUDED.params_hash,
-                    proposed_params_hash = EXCLUDED.proposed_params_hash
+                    proposed_params_hash = EXCLUDED.proposed_params_hash,
+                    labels = EXCLUDED.labels
             """,
             (
                 request.request_id,
@@ -66,6 +67,7 @@ class SqlCompletedRequestRepository:
                 request.resolved_at,
                 request.params_hash,
                 request.proposed_params_hash,
+                Jsonb(dict(request.labels or {})),
             ),
         )
 
@@ -83,6 +85,7 @@ def _to_request(row) -> PendingRequest:
         resolved_at,
         params_hash,
         proposed_params_hash,
+        labels,
     ) = row
     return PendingRequest(
         request_id=request_id,
@@ -96,4 +99,5 @@ def _to_request(row) -> PendingRequest:
         resolved_at=resolved_at,
         params_hash=params_hash,
         proposed_params_hash=proposed_params_hash,
+        labels=dict(labels or {}),
     )

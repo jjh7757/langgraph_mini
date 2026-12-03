@@ -15,6 +15,7 @@ from langgraph.types import interrupt
 from pydantic import BaseModel
 
 from ..orchestration.domain import ActionResult, PendingRequest, PendingStatus
+from ..orchestration.provenance import Evidence, UnsourcedValueError
 from ..orchestration.service import OrchestrationService
 from .context import AgentContext
 
@@ -87,8 +88,12 @@ def confirm_loop(
     ask: Callable[[dict], str] = interrupt,
     initial_decision: ConfirmationDecision | None = None,
     initial_reply: str | None = None,
+    evidence: Evidence | None = None,
 ) -> ActionResult:
     """PENDING인 동안 반복: 물어보고 → 분류하고 → approve/reject/revise.
+
+    evidence(6단계): 주면 revise 의 바뀐 돈 · 받는 곳 값을 "그 답 + 이 대화"에서 출처 검사한다. 출처가 없으면(분류기가
+    답에 없는 값을 만들어 냄) 바꾸지 않고 이유를 붙여 다시 묻는다.
 
     revise면 params만 갱신하고 다시 처음부터 보여줌("승인 전 수정" — 전체 내용을 다시
     보여준 뒤 재승인). unrelated면 요청은 그대로 둔 채 다시 물어봄(무슨 뜻인지 못
@@ -106,6 +111,7 @@ def confirm_loop(
     if decision is not None:
         _note_reply(orchestration, request, initial_reply, decision, None)
 
+    reply = initial_reply
     while request.status is PendingStatus.PENDING:
         if decision is None:
             reply = ask(_summarize(request, note=note))
@@ -132,9 +138,20 @@ def confirm_loop(
                     error_type="TooManyRevisions",
                     error_message="수정 횟수 초과로 취소됨",
                 )
-            request = orchestration.revise(
-                request.request_id, decision.new_params or {}, ctx.requester_id
-            )
+            try:
+                if evidence is None:
+                    request = orchestration.revise(request.request_id, decision.new_params or {}, ctx.requester_id)
+                else:
+                    request = orchestration.revise(
+                        request.request_id, decision.new_params or {}, ctx.requester_id,
+                        evidence=evidence.with_reply(reply),
+                    )
+            except UnsourcedValueError as exc:
+                note = (
+                    "바꾸려는 값을 말씀하신 내용에서 찾지 못해 바꾸지 않았어요("
+                    + "; ".join(p.text() for p in exc.problems)
+                    + "). 바꿀 금액 · 계좌번호를 다시 말씀해 주세요."
+                )
             decision = None
             continue
 
@@ -161,10 +178,21 @@ def propose_and_confirm(
     orchestration: OrchestrationService,
     llm,
     ask: Callable[[dict], str] = interrupt,
+    *,
+    evidence: Evidence | None = None,
+    labels: dict[str, str] | None = None,
 ) -> ActionResult:
-    """새 제안 시작점. orchestration.propose() 후 그대로 confirm_loop로."""
-    request = orchestration.propose(action, params, ctx.requester_id, ctx.thread_id, request_id)
-    return confirm_loop(request, ctx, orchestration, llm, ask)
+    """새 제안 시작점. orchestration.propose() 후 그대로 confirm_loop로.
+
+    evidence(6단계): 이 대화의 값 출처(agent/conversation.py). 에이전트 도구는 늘 넘긴다 — 출처 없는 돈 · 받는 곳 값이면
+    propose 가 UnsourcedValueError(승인 카드 없음)를 낸다. labels: 승인 카드에 보일 이름표(id → 별명)."""
+    if evidence is None and labels is None:
+        request = orchestration.propose(action, params, ctx.requester_id, ctx.thread_id, request_id)
+    else:
+        request = orchestration.propose(
+            action, params, ctx.requester_id, ctx.thread_id, request_id, evidence=evidence, labels=labels
+        )
+    return confirm_loop(request, ctx, orchestration, llm, ask, evidence=evidence)
 
 
 def resume_and_confirm(
@@ -175,7 +203,8 @@ def resume_and_confirm(
     ask: Callable[[dict], str] = interrupt,
     initial_decision: ConfirmationDecision | None = None,
     initial_reply: str | None = None,
+    evidence: Evidence | None = None,
 ) -> ActionResult:
     """재시작 복구용 — 이미 있는 PendingRequest를 propose 없이 confirm_loop로 바로 이어감.
-    initial_reply: initial_decision 을 낸 사용자 말(운영자 추적에 남김)."""
-    return confirm_loop(request, ctx, orchestration, llm, ask, initial_decision, initial_reply)
+    initial_reply: initial_decision 을 낸 사용자 말(운영자 추적에 남김). evidence: 수정 답의 출처 검사(6단계)."""
+    return confirm_loop(request, ctx, orchestration, llm, ask, initial_decision, initial_reply, evidence)

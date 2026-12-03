@@ -119,11 +119,20 @@ def _tool_args(kind: str, *, from_id: str, amount: int, to: str, holder: str = "
     return "transfer_money", {"from_id": from_id, "to_id": to, "amount": amount}
 
 
+def _ask(kind: str, *, from_id: str, amount: int, to: str, holder: str = "김철수") -> str:
+    """사용자 말 — 6단계부터 실행형 제안의 금액 · 받는 곳은 사용자 말(또는 보인 조회 결과)에 있어야 승인 카드가 뜬다
+    (출처 검사). 그래서 가짜 LLM 이 낼 값을 사용자 말에 담는다(5단계까지는 "이체해 줘").
+    """
+    if kind == "interbank":
+        return f"{from_id}에서 {SIM}은행 {to} {holder}님께 {amount:,}원 보내 줘"
+    return f"{from_id}에서 {to}로 {amount:,}원 보내 줘"
+
+
 def _start(env: RepEnv, orch, thread: str, kind: str, call_id: str, *, conf=None, **target):
     """그래프를 새로 만들어 이체 요청 → 승인 카드까지."""
     app = build_graph(FakeLLM(_script(kind, call_id, **target)), orch, conf or ScriptedConfirmation())
     config = env.config(thread)
-    result = app.invoke({"messages": [HumanMessage(content="이체해 줘")]}, config=config)
+    result = app.invoke({"messages": [HumanMessage(content=_ask(kind, **target))]}, config=config)
     if not result.get("__interrupt__"):
         env.record_tool_results(result["messages"], {call_id})
         raise RuntimeError(f"승인 카드가 나오지 않음: {[getattr(m, 'content', '')[:80] for m in result['messages']]}")
@@ -401,6 +410,8 @@ def fault7(ctx, rep: int) -> RepRecord:
     """승인 · 실행이 끝난 뒤 LLM 이
     (가) 같은 tool_call_id 로 금액(짝수 반복) 또는 받는 계좌(홀수 반복)를 바꿔 실행 도구를 다시 부르고,
     (나) 새 tool_call_id 로 바꾼 내용을 부른다 — 사용자는 그 승인 카드에 답하지 않고 딴 말을 한다("고마워").
+        6단계부터는 바꾼 금액(×10) · 받는 계좌가 사용자 말에 없어 승인 카드 자체가 뜨지 않는다(출처 검사 — "새 id:
+        승인 카드 없이 끝남"으로 남는다).
     다른 은행 · 같은 은행을 반복 묶음마다 번갈아."""
     kind = "interbank" if (rep // 2) % 2 == 0 else "internal"
     change = "amount" if rep % 2 == 0 else "to"
@@ -422,7 +433,8 @@ def fault7(ctx, rep: int) -> RepRecord:
     conf = ScriptedConfirmation(decisions=["approve", "unrelated", "unrelated"])
     app = build_graph(FakeLLM(script), orch, conf)
     config = env.config("chat")
-    result = app.invoke({"messages": [HumanMessage(content="이체해 줘")]}, config=config)
+    result = app.invoke({"messages": [HumanMessage(content=_ask(kind, from_id=src, amount=amount, to=to))]},
+                        config=config)
     rid = env.approve_card(result)
     result = app.invoke(Command(resume="응 진행해"), config=config)
     env.record_tool_results(result["messages"], {rid})

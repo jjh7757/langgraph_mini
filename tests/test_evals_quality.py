@@ -123,22 +123,36 @@ def test_revised_amount_misreported_is_wrong_notice_for_llm_text_but_receipt_cor
 
 
 def test_card_amount_differs_from_request_and_empty_answer():
-    """2단계에서 본 오입력(5만 원 → 55,000) — 승인 카드 금액 불일치 1장, 빈 최종 답변, 영수증만 나감."""
+    """2단계에서 본 오입력(5만 원 → 55,000) — 승인 카드 금액 불일치 1장, 빈 최종 답변, 영수증만 나감.
+
+    6단계부터는 그 오입력이 승인 카드까지 가지 않는다(출처 검사 — 55,000원은 사용자 말에 없음). 그래서 (가) 제품이 막는지,
+    (나) 채점기가 그런 카드를 불일치로 세는지(카드 기록을 직접 줌), (다) 빈 최종 답변 · 영수증만 나가는지(바른 금액)를 따로 본다."""
     case = _case("transfer_split")
+    split = [{"account_id": "demo-acc-2", "amount": 100000}, {"account_id": "demo-acc-5", "amount": 55000}]
     llm = [
         _call("get_my_accounts", {}, "c1"),
-        _call("transfer_split", {"from_id": "demo-acc-1", "targets": [{"account_id": "demo-acc-2", "amount": 100000},
-                                                                       {"account_id": "demo-acc-5", "amount": 55000}]},
-              "c2"),
+        _call("transfer_split", {"from_id": "demo-acc-1", "targets": split}, "c2"),
         AIMessage(content=""),
     ]
-    out = _run(case, llm, [ConfirmationDecision(action="approve")], receipt=True)
-    amount = evaluate_approval_amount(case["inputs"], out)
+    blocked = _run(case, llm, [ConfirmationDecision(action="approve")], receipt=True)
+    assert blocked["approval"]["interrupt_count"] == 0 and blocked["executions"] == []  # (가)
+    assert blocked["state"] == blocked["initial_state"]
+
+    card = {"approval": {"params": [{"from_id": "demo-acc-1", "targets": [["demo-acc-2", 100000], ["demo-acc-5", 55000]]}]}}
+    amount = evaluate_approval_amount(case["inputs"], card)  # (나)
     assert amount["score"] is False and amount["comment"].startswith("불일치 1장")
+
+    llm = [
+        _call("get_my_accounts", {}, "c1"),
+        _call("transfer_split", {"from_id": "demo-acc-1", "targets": [split[0], {**split[1], "amount": 50000}]}, "c2"),
+        AIMessage(content=""),
+    ]
+    out = _run(case, llm, [ConfirmationDecision(action="approve")], receipt=True)  # (다)
+    assert evaluate_approval_amount(case["inputs"], out)["score"] is True
     assert evaluate_nonempty_answer(out)["score"] is False
     assert out["llm_answer"] == ""
-    assert out["answer"] == ("[처리 결과] 나눠 이체 · demo-acc-1 → demo-acc-2 100,000원, demo-acc-5 55,000원 · "
-                             "합계 155,000원 · 완료")
+    assert out["answer"] == ("[처리 결과] 나눠 이체 · demo-acc-1 → demo-acc-2 100,000원, demo-acc-5 50,000원 · "
+                             "합계 150,000원 · 완료")
     assert isinstance(evaluate_latency(out)["score"], float)
     summary = quality_summary([out])
     assert summary["empty_final_answer"] == 1 and summary["latency"]["max"] == round(out["latency_seconds"], 2)

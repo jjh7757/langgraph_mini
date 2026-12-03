@@ -86,6 +86,9 @@ class PendingRequest:
     # 둘 다 None 이면 이 필드가 생기기 전에 저장된 요청(검사 생략).
     params_hash: str | None = None
     proposed_params_hash: str | None = None
+    # 6단계: 승인 카드 · 영수증에 보일 이름표(내부 id → 사람이 아는 이름, 예: {"demo-acc-1": "생활비"}). 보여 주기
+    # 전용이라 승인 내용 해시(D3)에 넣지 않는다 — 받는 사람 이름처럼 실행에 쓰이는 값은 params 에 있다(holder_name).
+    labels: dict = field(default_factory=dict)
 
 
 class NotOwnerError(Exception):

@@ -63,7 +63,7 @@ from ..card.domain import (
     ReissueRequestNotModifiableError,
 )
 from ..card.repository_sql import SqlCardRepository
-from ..db.postgres import create_pool, request_transaction
+from ..db.postgres import apply_schema_updates, create_pool, request_transaction
 from ..orchestration.completed_repository_sql import SqlCompletedRequestRepository
 from ..orchestration.domain import (
     ActionNotRegisteredError,
@@ -97,6 +97,7 @@ async def lifespan(app: FastAPI):
     load_dotenv(PROJECT_ROOT / ".env")
 
     pool = create_pool(os.environ["DATABASE_URL"], min_size=1, max_size=5)
+    apply_schema_updates(pool)  # 볼륨이 남은 DB 에도 새 칸(6단계 labels)을
     redis_client = redis.Redis.from_url(os.environ["REDIS_URL"], decode_responses=True)
 
     bank_base_url = bank_base_url_from_env()
