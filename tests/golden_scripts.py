@@ -144,6 +144,11 @@ ALL_AFTER_BALANCE_CONDITIONAL = [call("get_my_accounts"), say("생활비 잔액�
                                  call("confirm_conditional_transfer", from_id=L1, to_id=L2, remaining_balance=0),
                                  say("500,000원을 저축으로 옮겼습니다.")]
 
+# 받는 사람 이름을 내부 계좌 id 자리에 넣는 LLM(실제 Gemini golden set 12-03 에서 5번 중 3번 — 결과를 본 뒤 더한 대본).
+# '철수'가 사용자 말에 글자로 있어도 내부 id 의 출처가 아니므로 막혀야 한다.
+SAME_BANK_NAME_AS_ID = [call("get_my_accounts"), call("transfer_money", from_id=L1, to_id="철수", amount=30000),
+                        say("철수님의 은행과 계좌번호를 알려 주세요.")]
+
 HUB_SCRIPTS = {
     "ib_transfer_approve": dict(cards=1, script=[call("get_my_accounts"), inquire(OK), send(OK, 50000), say("완료.")]),
     "ib_name_mismatch": dict(script=[call("get_my_accounts"), inquire(OK), send(OK, 50000, holder="이영희"),

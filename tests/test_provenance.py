@@ -111,6 +111,36 @@ def test_internal_id_from_lookup_or_own_account_but_not_invented():
     assert check(sourced_transfer({**params, "to_id": "demo-acc-2"}), _ev("저축으로 3만 원"), lambda a: a == "demo-acc-2") == []
 
 
+def test_internal_id_in_user_words_is_not_a_source():
+    """내부 계좌 id 는 시스템이 준 값 — 사용자 말에 글자로 있어도 출처가 아니다(본인 계좌 · 조회 결과의 id 만)."""
+    own = lambda a: a in {"demo-acc-1", "demo-acc-2"}  # noqa: E731 — 요청자 본인 계좌
+    name = {"from_id": "demo-acc-1", "to_id": "철수", "amount": 30000}
+    problems = check(sourced_transfer(name), _ev("철수한테 생활비에서 3만 원 보내 줘."), own)
+    assert [(p.field, p.value) for p in problems] == [("받는 계좌", "철수")]
+    assert check(sourced_transfer(name), _ev("철수한테 생활비에서 3만 원 보내 줘.")) != []  # 소유권 검사 없이도
+    # 계좌 목록을 조회했어도 '철수'는 그 결과에 없다
+    assert check(sourced_transfer(name), _ev("철수한테 생활비에서 3만 원 보내 줘.", turn=[(ACCOUNTS_JSON, {})]), own) != []
+    # 사용자 말에만 있는 남의 내부 id 도 막힘(사용자가 id 를 그대로 말해도)
+    other = {**name, "to_id": "demo-acc-3"}
+    assert [p.value for p in check(sourced_transfer(other), _ev("demo-acc-3 으로 3만 원 보내 줘"), own)] == ["demo-acc-3"]
+    assert [p.value for p in check(sourced_transfer(other), _ev("저축으로 3만 원", "아니 demo-acc-3 으로"), own)] == [
+        "demo-acc-3"]
+    # 본인 계좌는 사용자 말에 id 가 있든 없든 통과
+    assert check(sourced_transfer({**name, "to_id": "demo-acc-2"}), _ev("demo-acc-2 로 3만 원 보내 줘"), own) == []
+    # 조회 결과에 나온 id 는 통과(계좌 목록 · 같은 은행 수취 조회가 돌려준 id) — 보인 결과든 이번 차례 결과든
+    lookup = ('{"to_account": "901-0002-01", "account_id": "demo-acc-3", "holder_name": "김철수"}',
+              {"to_account": "901-0002-01"})
+    assert check(sourced_transfer(other), _ev("901-0002-01 로 3만 원", turn=[lookup]), own) == []
+    assert check(sourced_transfer(other), _ev("철수 계좌 찾아 줘", "거기로 3만 원", seen=[lookup]), own) == []
+    # 조회 입력으로 넣은 id 를 되받은 것은 출처가 아님
+    echo = ('{"account_id": "demo-acc-3", "balance": 7}', {"account_id": "demo-acc-3"})
+    assert check(sourced_transfer(other), _ev("demo-acc-3 으로 3만 원", turn=[echo]), own) != []
+    # 나눠 이체의 계좌도 같은 규칙
+    split = {"from_id": "demo-acc-1", "targets": [("demo-acc-2", 10000), ("demo-acc-3", 20000)]}
+    assert [p.value for p in check(sourced_split(split), _ev("demo-acc-2 에 1만 원, demo-acc-3 에 2만 원"), own)] == [
+        "demo-acc-3"]
+
+
 def test_split_and_conditional_values():
     split = {"from_id": "demo-acc-1", "targets": [("demo-acc-2", 100000), ("demo-acc-5", 55000)]}
     ev = _ev("저축에 10만 원, 여행 자금에 5만 원", turn=[(ACCOUNTS_JSON.replace("demo-acc-2", "demo-acc-5"), {}),

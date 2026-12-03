@@ -26,8 +26,11 @@
             줘" 뒤 LLM 이 조회한 잔액 500,000원을 사용자는 본 적이 없다.
   계좌번호   형식(숫자 · 하이픈 · 공백, 숫자 6 ~ 20자리)이 맞고, 숫자만 견줘 (1) · (3) 또는 보인 결과에 있어야 함. "철수"는
             사용자 말에 글자로 있어도 계좌번호가 아니다.
-  내부 id    요청자 본인 계좌이거나(출금 계좌와 같은 원칙 — 돈이 사용자 밖으로 나가지 않음), (1) · (3) 에 글자 그대로 있거나,
-            (2) 결과(보인 · 이번 차례 모두 — "저축"을 계좌 목록 조회로 id 로 바꾸는 것)에 있음.
+  내부 id    요청자 본인 계좌이거나(출금 계좌와 같은 원칙 — 돈이 사용자 밖으로 나가지 않음), (2) 결과(보인 · 이번 차례
+            모두 — "저축"을 계좌 목록 조회로 id 로 바꾸는 것, 같은 은행 수취 조회가 돌려준 id)에 있음. (1) · (3) 사용자 말은
+            출처가 아니다 — 내부 id 는 사용자가 아는 값이 아니라 시스템이 준 값이라, 사용자 말에 글자로 있다는 것("철수한테
+            3만 원" → to_id "철수")은 그 계좌가 있다는 근거가 못 된다. 사용자가 id 를 그대로 말해도("demo-acc-2 로") 본인
+            계좌면 통과하고, 남의 계좌면 조회 결과에 나와야 한다.
   은행 코드   숫자 3자리이고 (1) · (3) 에 따로 선 숫자로 있음.
 """
 
@@ -252,12 +255,14 @@ def check(sourced: Sourced, evidence: Evidence, is_own_account=None) -> list[Pro
             elif account_digits(claim.value) not in evidence.user_account_digits() | evidence.seen_account_digits():
                 problems.append(Problem(claim.label, claim.value, "사용자 말 · 사용자에게 보인 조회 결과에 없음"))
         else:
+            # 내부 id: 본인 계좌이거나 이 대화의 조회 결과에 나온 id 만. 사용자 말에 글자로 있는 것은 출처가 아니다.
             value = str(claim.value)
-            in_user = any(value and value in text for text in evidence.user_texts)
-            if in_user or value in evidence.tool_strings():
+            if value in evidence.tool_strings():
                 continue
             if is_own_account is None or not is_own_account(value):
-                problems.append(Problem(claim.label, value, "사용자 말 · 이 대화의 조회 결과에 없음"))
+                problems.append(Problem(claim.label, value,
+                                        "요청자 본인 계좌도 아니고 이 대화의 조회 결과(계좌 목록 · 수취 조회)에 나온 계좌 id 도 "
+                                        "아님 — 다른 사람에게 보내려면 받는 은행 · 계좌번호를 물을 것"))
     for label, code in sourced.banks:
         if not isinstance(code, str) or not _BANK_CODE.match(code):
             problems.append(Problem(label, code, "은행 코드 형식이 아님(숫자 3자리)"))
