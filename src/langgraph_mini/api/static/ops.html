@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>운영자 추적</title>
+<style>
+  :root {
+    --primary: #17204a; --accent: #4a5cf5; --accent-soft: #eef0ff; --mint: #12b886; --danger: #e5484d;
+    --bg: #eef1f6; --card: #ffffff; --text: #17204a; --text-sub: #737a94; --border: #e7e9f2;
+  }
+  * { box-sizing: border-box; }
+  body { font-family: "Pretendard", system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg);
+         color: var(--text); margin: 0; padding: 24px; }
+  h1 { font-size: 1.2rem; margin: 0 0 12px; } h2 { font-size: 1rem; margin: 0 0 8px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  input { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font: inherit; min-width: 260px; }
+  button { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 8px 14px; font: inherit; cursor: pointer; }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  tr.click { cursor: pointer; } tr.click:hover { background: var(--accent-soft); }
+  .sub { color: var(--text-sub); font-size: .85rem; }
+  .step { border-left: 3px solid var(--accent); padding-left: 12px; }
+  .ok { color: var(--mint); } .bad { color: var(--danger); }
+  pre { background: #f7f8fc; border: 1px solid var(--border); border-radius: 8px; padding: 10px; overflow-x: auto;
+        font-size: .8rem; white-space: pre-wrap; word-break: break-all; margin: 6px 0; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-size: .85rem; }
+</style>
+</head>
+<body>
+<h1>운영자 추적 <span class="sub">— 대화의 말 → 승인 카드 → Orchestration 결과 → 은행 A → 허브</span></h1>
+<div class="card row">
+  <input id="token" type="password" placeholder="운영자 토큰(X-Ops-Token)" />
+  <button id="save">토큰 쓰기</button>
+  <input id="rid" placeholder="request_id(= tool_call_id = Idempotency-Key)" />
+  <button id="open">열기</button>
+  <span id="msg" class="sub"></span>
+</div>
+<div class="card"><h2>최근 요청</h2><table id="list"><thead><tr><th>시각</th><th>request_id</th><th>action</th><th>상태</th><th>결과</th></tr></thead><tbody></tbody></table></div>
+<div id="detail"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const pre = (v) => `<pre>${esc(typeof v === "string" ? v : JSON.stringify(v, null, 2))}</pre>`;
+$("token").value = sessionStorage.getItem("opsToken") || "";
+$("save").onclick = () => { sessionStorage.setItem("opsToken", $("token").value); loadList(); };
+$("open").onclick = () => loadTrace($("rid").value.trim());
+
+async function api(path) {
+  const res = await fetch(path, {headers: {"X-Ops-Token": sessionStorage.getItem("opsToken") || ""}});
+  if (!res.ok) { $("msg").textContent = `${res.status} ${(await res.json().catch(() => ({}))).detail || ""}`; return null; }
+  $("msg").textContent = ""; return res.json();
+}
+
+async function loadList() {
+  const data = await api("/ops/api/requests?limit=50"); if (!data) return;
+  $("list").querySelector("tbody").innerHTML = data.requests.map((r) =>
+    `<tr class="click" data-id="${esc(r.request_id)}"><td>${esc(r.at)}</td><td class="mono">${esc(r.request_id)}</td>` +
+    `<td>${esc(r.action)}</td><td>${esc(r.status)}</td><td>${esc(r.result)}</td></tr>`).join("");
+  document.querySelectorAll("tr.click").forEach((tr) => tr.onclick = () => loadTrace(tr.dataset.id));
+}
+
+function section(title, body) { return `<div class="card step"><h2>${title}</h2>${body}</div>`; }
+
+async function loadTrace(id) {
+  if (!id) return; const t = await api(`/ops/api/trace/${encodeURIComponent(id)}`); if (!t) return;
+  $("rid").value = id;
+  const a = t.approval, o = t.orchestration, b = t.bank, h = t.hub;
+  let html = section("추적 ID", pre(t.trace_keys));
+  html += section("1. 대화의 말", `<div>${esc(t.conversation.said?.text) || "<span class=sub>(기록 없음)</span>"}</div>` +
+    `<div class="sub">thread ${esc(t.conversation.thread_id)} · ${esc(t.conversation.said?.at)}</div>` + pre(t.conversation.messages));
+  html += section("2. 승인 카드", `<div>${esc(a.action)} · 승인 내용 해시 <span class="mono">${esc(a.params_hash)}</span></div>` +
+    `<div class="sub">제안 ${esc(a.proposed?.at)} · 승인 ${esc(a.approved?.at) || "-"} ${a.approved ? (a.approved.hash_matches ? '<span class="ok">해시 일치</span>' : '<span class="bad">해시 다름</span>') : ""}</div>` +
+    pre(a.params) + "<div class=sub>답한 말</div>" + pre(a.replies.map((r) => ({at: r.at, text: r.text, decision: r.decision, new_params: r.new_params}))) +
+    (a.revisions.length ? "<div class=sub>수정</div>" + pre(a.revisions) : ""));
+  html += section("3. Orchestration 결과", `<div>${esc(o.status)} · 처음 결과 ${esc(o.first_result?.status)} · 확정 ${esc(o.resolved?.status) || "-"}</div>` +
+    pre(o.result) + (o.followups.length ? "<div class=sub>후속 메시지</div>" + pre(o.followups) : ""));
+  html += section("4. 은행 A", b.available && b.data ? pre(b.data) : `<div class="sub">${esc(b.reason)}</div>` + (b.detail ? pre(b.detail) : ""));
+  html += section(`5. 허브 <span class="sub">(${esc(h.source || "-")})</span>`, h.transfers?.length ? pre(h.transfers) : `<div class="sub">${esc(h.reason)}</div>`);
+  $("detail").innerHTML = html;
+}
+if ($("token").value) loadList();
+</script>
+</body>
+</html>

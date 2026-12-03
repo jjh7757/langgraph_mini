@@ -293,7 +293,8 @@ class HubEnv:
         return proc
 
     # ── 에이전트(은행 백엔드 Orchestration) ──
-    def agent(self):
+    def agent(self, *, trace_repo=None, pending_repo=None, completed_repo=None):
+        """trace_repo · pending_repo · completed_repo: 운영자 추적 · 재시작 시험(5단계)에서 저장소를 넘길 때. 생략하면 메모리."""
         from langgraph_mini.bankapi.assembly import assemble_bank_orchestration, seed_login_session_provider
         from langgraph_mini.bankapi.client import BankClient
         from langgraph_mini.orchestration.completed_repository import MemoryCompletedRequestRepository
@@ -305,9 +306,10 @@ class HubEnv:
         orchestration = assemble_bank_orchestration(
             client=client,
             session_provider=seed_login_session_provider(client),
-            pending_repo=MemoryPendingRepository(),
-            completed_repo=MemoryCompletedRequestRepository(),
+            pending_repo=pending_repo or MemoryPendingRepository(),
+            completed_repo=completed_repo or MemoryCompletedRequestRepository(),
             followup_repo=repo,
+            trace_repo=trace_repo,
         )
         return orchestration, FollowupService(orchestration, repo)
 

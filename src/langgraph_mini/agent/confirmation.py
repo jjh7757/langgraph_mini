@@ -86,6 +86,7 @@ def confirm_loop(
     llm,
     ask: Callable[[dict], str] = interrupt,
     initial_decision: ConfirmationDecision | None = None,
+    initial_reply: str | None = None,
 ) -> ActionResult:
     """PENDING인 동안 반복: 물어보고 → 분류하고 → approve/reject/revise.
 
@@ -101,11 +102,16 @@ def confirm_loop(
     revisions = 0
     note: str | None = None
     decision = initial_decision
+    asked = 0  # 이 승인 흐름에서 받은 답 수 — 재개 때 다시 지나가는 답을 추적에 두 번 남기지 않으려고(seq)
+    if decision is not None:
+        _note_reply(orchestration, request, initial_reply, decision, None)
 
     while request.status is PendingStatus.PENDING:
         if decision is None:
             reply = ask(_summarize(request, note=note))
+            asked += 1
             decision = classify_confirmation(reply, request, llm)
+            _note_reply(orchestration, request, reply, decision, asked)
         note = None
 
         if decision.action == "approve":
@@ -139,6 +145,14 @@ def confirm_loop(
     return request.result
 
 
+def _note_reply(orchestration, request: PendingRequest, reply: str | None, decision, seq: int | None) -> None:
+    """승인 카드에 사용자가 답한 말 · 분류를 운영자 추적에 남긴다(5단계). 대역 orchestration 이면 건너뜀.
+    재시작 복구의 첫 답(initial_reply)은 seq 없이 — 새 그래프의 다른 흐름이라 겹치지 않는다."""
+    note = getattr(orchestration, "note_reply", None)
+    if note is not None:
+        note(request.request_id, reply, decision, seq)
+
+
 def propose_and_confirm(
     action: str,
     params: dict,
@@ -160,6 +174,8 @@ def resume_and_confirm(
     llm,
     ask: Callable[[dict], str] = interrupt,
     initial_decision: ConfirmationDecision | None = None,
+    initial_reply: str | None = None,
 ) -> ActionResult:
-    """재시작 복구용 — 이미 있는 PendingRequest를 propose 없이 confirm_loop로 바로 이어감."""
-    return confirm_loop(request, ctx, orchestration, llm, ask, initial_decision)
+    """재시작 복구용 — 이미 있는 PendingRequest를 propose 없이 confirm_loop로 바로 이어감.
+    initial_reply: initial_decision 을 낸 사용자 말(운영자 추적에 남김)."""
+    return confirm_loop(request, ctx, orchestration, llm, ask, initial_decision, initial_reply)

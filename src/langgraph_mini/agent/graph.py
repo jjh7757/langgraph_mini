@@ -97,6 +97,7 @@ def build_graph(llm, orchestration: OrchestrationService, confirmation_llm=None,
           평소 에이전트 흐름으로 넘김(agent 노드가 새 메시지를 처리) — 관련 있으면 그
           분류 결과로 바로 confirm_loop를 이어감(같은 메시지를 또 물어보지 않음)."""
         ctx = get_context(config)
+        _note_latest_human(orchestration, ctx.thread_id, state["messages"])
         pending = orchestration.get_pending(ctx.thread_id)
         if not pending:
             return {}
@@ -114,7 +115,7 @@ def build_graph(llm, orchestration: OrchestrationService, confirmation_llm=None,
             return {}
 
         result = resume_and_confirm(
-            request, ctx, orchestration, confirmation_llm, initial_decision=decision
+            request, ctx, orchestration, confirmation_llm, initial_decision=decision, initial_reply=reply
         )
         return {"messages": [AIMessage(content=_recovery_summary(request, result))]}
 
@@ -122,8 +123,11 @@ def build_graph(llm, orchestration: OrchestrationService, confirmation_llm=None,
         last = state["messages"][-1] if state["messages"] else None
         return isinstance(last, AIMessage) and last.content.startswith(RECOVERY_PREFIX)
 
-    def agent(state: MessagesState):
+    def agent(state: MessagesState, config):
         response = llm_with_tools.invoke(_with_system_prompt(state["messages"]))
+        if isinstance(response, AIMessage) and not response.tool_calls:  # 이 차례의 최종 답변(운영자 추적)
+            _note(orchestration, "note_message", get_context(config).thread_id, "assistant",
+                  extract_reply_text(response.content), getattr(response, "id", None))
         return {"messages": [response]}
 
     graph = StateGraph(MessagesState)
@@ -141,6 +145,21 @@ def build_graph(llm, orchestration: OrchestrationService, confirmation_llm=None,
     graph.add_edge("tools", "agent")
 
     return graph.compile(checkpointer=InMemorySaver())
+
+
+def _note(orchestration, method: str, *args) -> None:
+    fn = getattr(orchestration, method, None)  # 시험 대역 orchestration 이면 없음
+    if fn is not None:
+        fn(*args)
+
+
+def _note_latest_human(orchestration, thread_id: str, messages: list) -> None:
+    """이 차례의 사용자 말을 운영자 추적(대화 기록)에 남긴다. 같은 메시지(id)는 한 번만."""
+    for message in reversed(messages):
+        if isinstance(message, HumanMessage):
+            _note(orchestration, "note_message", thread_id, "user", extract_reply_text(message.content),
+                  getattr(message, "id", None))
+            return
 
 
 def _latest_human_text(messages: list) -> str | None:

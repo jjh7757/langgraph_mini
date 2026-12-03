@@ -156,5 +156,8 @@ class FollowupService:
             message = f"{FOLLOWUP_PREFIX} {value.final_message()}"
             if self._repo.mark_delivered(item.request_id, message):
                 self._orchestration.resolve_in_progress(item.request_id, value.to_action_result())
+                note = getattr(self._orchestration, "note_event", None)
+                if note is not None:  # 운영자 추적(5단계)
+                    note(item.request_id, "followup", thread_id=thread_id, text=message)
                 messages.append(message)
         return messages

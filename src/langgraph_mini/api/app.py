@@ -75,11 +75,13 @@ from ..orchestration.domain import (
 )
 from ..orchestration.followups import RedisFollowupRepository
 from ..orchestration.pending_repository_redis import RedisPendingRepository
+from ..orchestration.trace import RedisTraceRepository
+from .ops import OPS_TOKEN_ENV, TraceAssembler, build_ops_router
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
-_state: dict = {"pool": None, "graph_app": None, "orchestration": None, "followups": None}
+_state: dict = {"pool": None, "graph_app": None, "orchestration": None, "followups": None, "ops": None}
 # thread_id -> 현재 interrupt() 응답 대기 중인지. 순수 최적화용 — 재배포로 날아가도
 # 안전하다: graph.py의 check_recovery 노드가 재시작 후 orchestration의 durable pending
 # 상태를 다시 읽어 스스로 복구하므로, 이 세트가 비어 있어도 다음 메시지가 check_recovery를
@@ -116,8 +118,11 @@ async def lifespan(app: FastAPI):
             pending_repo=RedisPendingRepository(redis_client),
             completed_repo=SqlCompletedRequestRepository(),
             followup_repo=RedisFollowupRepository(redis_client),
+            trace_repo=RedisTraceRepository(redis_client),  # 운영자 추적(5단계)
         )
     _state["orchestration"] = orchestration
+    # 운영자 추적 화면(5단계): 은행 백엔드면 은행 A 관리자 API · (설정 있으면) 허브 관리자 API 까지 잇는다.
+    _state["ops"] = TraceAssembler.from_env(orchestration, bank_base_url)
     _state["followups"] = build_followups(orchestration)  # 은행 백엔드만(아니면 None — 빈 목록)
 
     # GOOGLE_API_KEY/GEMINI_API_KEY가 없으면 여기서 죽지 않게 함 — DB 마이그레이션이나
@@ -147,6 +152,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+# 운영자 추적 화면(5단계, D5) — /ops/trace, /ops/api/*. 운영자 토큰(LANGGRAPH_MINI_OPS_TOKEN)이 없으면 꺼짐(403).
+app.include_router(build_ops_router(lambda: _state["ops"], lambda: os.environ.get(OPS_TOKEN_ENV) or None))
 
 
 # ---------------------------------------------------------------------------

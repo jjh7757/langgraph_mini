@@ -10,6 +10,7 @@ from ..orchestration.completed_repository import CompletedRequestRepository
 from ..orchestration.followups import FollowupRepository
 from ..orchestration.pending_repository import PendingRepository
 from ..orchestration.service import OrchestrationService
+from ..orchestration.trace import TraceRepository
 from .client import BankClient
 from .repos import BankAccountLookup, BankBillLookup, BankCardLookup, BankReissueRequestLookup
 from .services import (
@@ -56,8 +57,10 @@ def assemble_bank_orchestration(
     pending_repo: PendingRepository,
     completed_repo: CompletedRequestRepository,
     followup_repo: FollowupRepository | None = None,
+    trace_repo: TraceRepository | None = None,
 ) -> OrchestrationService:
-    """followup_repo: 다른 은행 이체가 "처리 중"으로 끝나면 확인할 거리를 남길 곳(3단계, orchestration/followups.py)."""
+    """followup_repo: 다른 은행 이체가 "처리 중"으로 끝나면 확인할 거리를 남길 곳(3단계, orchestration/followups.py).
+    trace_repo: 운영자 추적 기록(5단계, orchestration/trace.py)."""
     return OrchestrationService(
         build_actions(build_bank_repos(client)),
         build_bank_services(client),
@@ -65,6 +68,7 @@ def assemble_bank_orchestration(
         completed_repo,
         requester_scope=make_requester_scope(session_provider),
         followup_repo=followup_repo,
+        trace_repo=trace_repo,
     )
 
 

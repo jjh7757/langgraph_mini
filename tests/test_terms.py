@@ -193,7 +193,8 @@ def test_graph_terms_question_calls_no_bank_api():
     tool_text = [m.content for m in result["messages"] if getattr(m, "tool_call_id", None) == "s1"][0]
     assert "제2조" in tool_text
     # 은행 쪽 호출은 재시작 복구 확인(get_pending) 하나뿐 — 조회 · 실행(query · propose · approve)은 0번
-    assert [c for c in orchestration.calls if c != "get_pending"] == []
+    # (note_* 는 운영자 추적 기록 — 은행을 부르지 않음)
+    assert [c for c in orchestration.calls if c != "get_pending" and not c.startswith("note_")] == []
     assert "search_terms" in [t.name for t in llm.tools]
 
 

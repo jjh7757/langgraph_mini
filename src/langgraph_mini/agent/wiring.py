@@ -30,6 +30,7 @@ from ..orchestration.pending_repository import PendingRepository
 from ..orchestration.pending_repository_json import JsonPendingRepository
 from ..orchestration.pending_repository_redis import RedisPendingRepository
 from ..orchestration.service import OrchestrationService
+from ..orchestration.trace import JsonTraceRepository, TraceRepository
 from .assembly import assemble_orchestration
 
 
@@ -93,6 +94,7 @@ def build_orchestration_bank(
     pending_repo: PendingRepository | None = None,
     completed_repo: CompletedRequestRepository | None = None,
     followup_repo: FollowupRepository | None = None,
+    trace_repo: TraceRepository | None = None,
     data_dir: str | Path = "data",
     transport=None,
 ) -> OrchestrationService:
@@ -103,6 +105,7 @@ def build_orchestration_bank(
     로그인(시험용 비밀번호 — 데모 · 시험 · 평가용)으로 받는다. transport 는 시험에서 httpx 전송층을 바꿀 때.
     followup_repo: 다른 은행 이체가 "처리 중"으로 끝나면 확인할 거리를 남길 곳(3단계). 생략하면 data_dir 의
     followups.json(CLI). 웹은 Redis 것을 넘긴다. 후속 메시지는 build_followups(orchestration) 로 확인한다.
+    trace_repo: 운영자 추적 기록(5단계). 생략하면 data_dir 의 trace.json(CLI), 웹은 Redis 것을 넘긴다.
     """
     from ..bankapi.assembly import assemble_bank_orchestration, seed_login_session_provider
     from ..bankapi.client import BankClient
@@ -115,6 +118,7 @@ def build_orchestration_bank(
         pending_repo=pending_repo or JsonPendingRepository(data_dir / "pending_requests.json"),
         completed_repo=completed_repo or JsonCompletedRequestRepository(data_dir / "completed_requests.json"),
         followup_repo=followup_repo or JsonFollowupRepository(data_dir / "followups.json"),
+        trace_repo=trace_repo or JsonTraceRepository(data_dir / "trace.json"),
     )
 
 

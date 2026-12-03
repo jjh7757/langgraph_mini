@@ -7,6 +7,7 @@
 """
 
 import contextlib
+import logging
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from datetime import datetime
@@ -30,6 +31,9 @@ from .domain import (
 from .followups import Followup, FollowupRepository
 from .params_hash import compute_params_hash
 from .pending_repository import PendingRepository
+from .trace import TraceRepository, now_iso, plain
+
+logger = logging.getLogger(__name__)
 
 # requester_id 를 받아 "이 블록 안의 도메인 호출은 그 사용자로" 를 거는 컨텍스트 매니저를 만드는 함수.
 RequesterScope = Callable[[str], AbstractContextManager]
@@ -49,6 +53,7 @@ class OrchestrationService:
         *,
         requester_scope: RequesterScope | None = None,
         followup_repo: FollowupRepository | None = None,
+        trace_repo: TraceRepository | None = None,
     ) -> None:
         """requester_scope: 소유권 검사 · 실행(도메인 서비스 호출)을 감쌀 "요청자 범위". 메모리 · JSON ·
         SQL 백엔드는 필요 없어 생략(아무것도 안 함). 은행 백엔드는 그 요청자의 은행 토큰을 contextvar 에
@@ -57,13 +62,17 @@ class OrchestrationService:
         approve 는 저장된 request.requester_id(제안한 사람)로 건다.
 
         followup_repo: 실행 결과가 "처리 중"(도메인 서비스가 InProgress 를 돌려줌 — 다른 은행 이체)이면 확인할
-        거리를 남길 저장소(orchestration/followups.py). 생략하면 남기지 않는다(결과는 그대로 PENDING)."""
+        거리를 남길 저장소(orchestration/followups.py). 생략하면 남기지 않는다(결과는 그대로 PENDING).
+
+        trace_repo: 운영자 추적 기록(5단계, orchestration/trace.py) — 제안 · 수정 · 답한 말 · 승인 · 결과 · 확정을
+        request_id 별로 남긴다. 생략하면 남기지 않는다. 기록 실패는 실행을 막지 않는다(로그만)."""
         self._actions = actions
         self._services = services
         self._pending_repo = pending_repo
         self._completed_repo = completed_repo
         self._requester_scope = requester_scope or _no_scope
         self._followup_repo = followup_repo
+        self._trace_repo = trace_repo
 
     def query(self, action: str, params: dict, requester_id: str):
         """조회형. 승인 없이 바로 실행.
@@ -123,6 +132,15 @@ class OrchestrationService:
             proposed_params_hash=proposed_hash,
         )
         self._pending_repo.save(request)
+        self.note_event(
+            request_id,
+            "proposed",
+            thread_id=thread_id,
+            requester_id=requester_id,
+            action=action,
+            params=params,
+            params_hash=proposed_hash,
+        )
         return request
 
     def revise(self, request_id: str, new_params: dict, requester_id: str) -> PendingRequest:
@@ -139,6 +157,7 @@ class OrchestrationService:
             raise PendingRequestNotPendingError(request_id)
 
         merged_params = {**request.params, **new_params}
+        unchanged = merged_params == request.params  # interrupt 재개로 같은 수정이 다시 온 경우(추적에 또 남기지 않음)
         spec = self._get_spec(request.action)
         with self._requester_scope(requester_id):
             spec.verify_owner(merged_params, requester_id)
@@ -146,6 +165,8 @@ class OrchestrationService:
         request.params = merged_params
         request.params_hash = compute_params_hash(request.action, merged_params)
         self._pending_repo.save(request)
+        if not unchanged:
+            self.note_event(request_id, "revised", params=merged_params, params_hash=request.params_hash)
         return request
 
     def approve(self, request_id: str) -> ActionResult:
@@ -171,6 +192,13 @@ class OrchestrationService:
 
         spec = self._get_spec(request.action)
         current_hash = compute_params_hash(request.action, request.params)
+        self.note_event(
+            request_id,
+            "approved",
+            params=request.params,
+            params_hash=request.params_hash,
+            hash_matches=request.params_hash is None or current_hash == request.params_hash,
+        )
         if request.params_hash is not None and current_hash != request.params_hash:
             mismatch = ApprovalMismatchError(request_id)
             result = ActionResult(
@@ -211,6 +239,7 @@ class OrchestrationService:
         request.resolved_at = datetime.now()
         self._pending_repo.save(request)
         self._completed_repo.save(request)
+        self.note_event(request_id, "result", **_result_fields(result), request_status=request.status.value)
         return result
 
     @property
@@ -228,6 +257,7 @@ class OrchestrationService:
         request.result = result
         request.resolved_at = datetime.now()
         self._completed_repo.save(request)
+        self.note_event(request_id, "resolved", **_result_fields(result), request_status=request.status.value)
         return request
 
     def reject(self, request_id: str) -> PendingRequest:
@@ -241,7 +271,56 @@ class OrchestrationService:
         request.resolved_at = datetime.now()
         self._pending_repo.save(request)
         self._completed_repo.save(request)
+        self.note_event(request_id, "rejected")
         return request
+
+    # ── 운영자 추적(5단계) ────────────────────────────────────────────
+
+    @property
+    def trace_repository(self) -> TraceRepository | None:
+        return self._trace_repo
+
+    def note_event(self, request_id: str, kind: str, **data) -> None:
+        """추적 사건 하나를 남긴다(추적 저장소가 없으면 아무것도 안 함, 실패해도 로그만)."""
+        if self._trace_repo is None:
+            return
+        try:
+            self._trace_repo.add_event(request_id, {"kind": kind, "at": now_iso(), **plain(data)})
+        except Exception:  # noqa: BLE001 — 추적 기록이 실행을 막지 않게
+            logger.warning("추적 기록 실패 %s %s", request_id, kind, exc_info=True)
+
+    def note_reply(self, request_id: str, reply: str | None, decision, seq: int | None = None) -> None:
+        """사용자가 승인 카드에 답한 말과 분류(approve · reject · revise · unrelated).
+
+        seq: 이 승인 흐름에서 몇 번째 답인지. interrupt 재개 때 LangGraph 가 tool 을 처음부터 다시 실행해 앞의 답들이
+        다시 지나가므로, 같은 seq 가 이미 있으면 남기지 않는다."""
+        if self._trace_repo is None:
+            return
+        if seq is not None:
+            try:
+                if any(e.get("kind") == "reply" and e.get("seq") == seq for e in self._trace_repo.events(request_id)):
+                    return
+            except Exception:  # noqa: BLE001
+                logger.warning("추적 읽기 실패 %s", request_id, exc_info=True)
+        self.note_event(
+            request_id,
+            "reply",
+            seq=seq,
+            text=reply,
+            decision=getattr(decision, "action", None),
+            new_params=getattr(decision, "new_params", None),
+        )
+
+    def note_message(self, thread_id: str, role: str, text: str, message_id: str | None = None) -> None:
+        """대화의 말(사용자 말 · 최종 답변). 같은 message_id 는 한 번만."""
+        if self._trace_repo is None or not text:
+            return
+        try:
+            self._trace_repo.add_message(
+                thread_id, {"role": role, "text": text, "at": now_iso(), "message_id": message_id}
+            )
+        except Exception:  # noqa: BLE001
+            logger.warning("대화 기록 실패 %s", thread_id, exc_info=True)
 
     def get_pending(self, thread_id: str) -> list[PendingRequest]:
         """이 스레드의 PENDING 상태 요청들. 용도 세 가지:
@@ -293,3 +372,13 @@ class OrchestrationService:
             return self._pending_repo.find_by_id(request_id)
         except PendingRequestNotFoundError:
             return None
+
+
+def _result_fields(result: ActionResult) -> dict:
+    return {
+        "status": result.status.value if result.status else None,
+        "success": result.success,
+        "error_type": result.error_type,
+        "error_message": result.error_message,
+        "value": result.value,
+    }
