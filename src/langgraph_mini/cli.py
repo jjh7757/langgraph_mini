@@ -16,6 +16,8 @@ LANGGRAPH_MINI_BACKEND=bank + BANK_BASE_URL 이면 계좌·카드·청구서 조
 데이터는 은행 시드가 맡고, 승인 대기·끝난 요청만 data/bank/*.json 에 둔다.
 다른 은행 이체가 "처리 중"으로 끝나면 data/bank/followups.json 에 기억해 두고, 입력을 받기 전마다 확인해
 확정됐으면 후속 메시지("[후속 안내] …")를 출력하고 대화 기록에도 붙인다(3단계).
+LANGGRAPH_MINI_RECEIPT=on 이면 실행형 도구가 끝난 차례의 답 끝에 확정 결과 영수증("[처리 결과] …")을 붙인다
+(agent/receipt.py — 웹 · 평가 하네스와 같은 함수, 4단계).
 """
 
 import os
@@ -27,6 +29,7 @@ from langchain_core.messages import HumanMessage
 
 from .agent.demo_data import DEMO_OWNER_ID, ensure_demo_data
 from .agent.graph import build_graph, deliver_followups, extract_reply_text
+from .agent.receipt import TurnReceipts
 from .agent.wiring import (
     bank_base_url_from_env,
     build_followups,
@@ -90,9 +93,9 @@ def main() -> None:
 
     if orchestration.get_pending(thread_id):
         print("[이전에 처리하지 못한 요청이 남아있어요. 확인할게요]")
-        _run_and_handle(app, config, {"messages": []})
+        _run_and_handle(app, config, {"messages": []}, orchestration)
 
-    _repl(app, config, build_followups(orchestration))
+    _repl(app, config, build_followups(orchestration), orchestration)
 
 
 def _print_followups(app, config, followups) -> None:
@@ -106,7 +109,7 @@ def _print_followups(app, config, followups) -> None:
         print(f"봇> {message}")
 
 
-def _repl(app, config, followups=None) -> None:
+def _repl(app, config, followups=None, orchestration=None) -> None:
     while True:
         _print_followups(app, config, followups)
         try:
@@ -118,13 +121,17 @@ def _repl(app, config, followups=None) -> None:
             return
         if not text:
             continue
-        _run_and_handle(app, config, {"messages": [HumanMessage(content=text)]})
+        _run_and_handle(app, config, {"messages": [HumanMessage(content=text)]}, orchestration)
 
 
-def _run_and_handle(app, config, payload) -> None:
-    """interrupt()가 나오면 그 자리에서 계속 물어보고 Command(resume=...)로 이어감."""
+def _run_and_handle(app, config, payload, orchestration=None) -> None:
+    """interrupt()가 나오면 그 자리에서 계속 물어보고 Command(resume=...)로 이어감.
+    orchestration 을 주면 이 차례에 끝난 실행의 영수증을 답 끝에 붙인다(LANGGRAPH_MINI_RECEIPT=on 일 때)."""
     from langgraph.types import Command
 
+    receipts = (
+        TurnReceipts(orchestration, config["configurable"]["thread_id"]) if orchestration is not None else None
+    )
     result = app.invoke(payload, config=config)
 
     while result.get("__interrupt__"):
@@ -138,8 +145,11 @@ def _run_and_handle(app, config, payload) -> None:
         result = app.invoke(Command(resume=reply), config=config)
 
     messages = result.get("messages") or []
-    if messages:
-        print(f"봇> {extract_reply_text(messages[-1].content)}")
+    text = extract_reply_text(messages[-1].content) if messages else ""
+    if receipts is not None:
+        text = receipts.reply(text)
+    if messages or text:
+        print(f"봇> {text}")
 
 
 def _ensure_demo_data(data_dir: str) -> None:

@@ -41,6 +41,7 @@ from ..account.services.transfer import (
 )
 from ..agent.demo_data import DEMO_OWNER_ID, ensure_demo_data
 from ..agent.graph import build_graph, deliver_followups, extract_reply_text
+from ..agent.receipt import TurnReceipts
 from ..agent.wiring import (
     bank_base_url_from_env,
     build_followups,
@@ -84,6 +85,9 @@ _state: dict = {"pool": None, "graph_app": None, "orchestration": None, "followu
 # 상태를 다시 읽어 스스로 복구하므로, 이 세트가 비어 있어도 다음 메시지가 check_recovery를
 # 거쳐 올바르게 이어진다.
 _interrupted_threads: set[str] = set()
+# thread_id -> 이 차례(사용자 말 → 승인 대기들 → 최종 답변)의 영수증 기준점(agent/receipt.py, 4단계).
+# 승인 대기가 HTTP 요청 여러 번에 걸치므로 차례가 끝날 때까지 들고 있는다. 재배포로 날아가면 그 요청부터 센다.
+_turn_receipts: dict[str, TurnReceipts] = {}
 
 
 @asynccontextmanager
@@ -329,6 +333,8 @@ def chat(thread_id: str, body: ChatMessage) -> JSONResponse:
     config = {"configurable": {"thread_id": thread_id, "requester_id": DEMO_OWNER_ID}}
 
     with request_transaction(_state["pool"]):
+        if thread_id not in _interrupted_threads or thread_id not in _turn_receipts:
+            _turn_receipts[thread_id] = TurnReceipts(_state["orchestration"], thread_id)
         if thread_id in _interrupted_threads:
             result = graph_app.invoke(Command(resume=body.message), config=config)
         else:
@@ -336,14 +342,15 @@ def chat(thread_id: str, body: ChatMessage) -> JSONResponse:
                 {"messages": [HumanMessage(content=body.message)]}, config=config
             )
 
-    if result.get("__interrupt__"):
-        _interrupted_threads.add(thread_id)
-        question = result["__interrupt__"][0].value.get("message", "확인해주세요")
-        return JSONResponse({"reply": question, "waiting_for_confirmation": True})
+        if result.get("__interrupt__"):
+            _interrupted_threads.add(thread_id)
+            question = result["__interrupt__"][0].value.get("message", "확인해주세요")
+            return JSONResponse({"reply": question, "waiting_for_confirmation": True})
 
-    _interrupted_threads.discard(thread_id)
-    messages = result.get("messages") or []
-    reply = extract_reply_text(messages[-1].content) if messages else ""
+        _interrupted_threads.discard(thread_id)
+        messages = result.get("messages") or []
+        reply = extract_reply_text(messages[-1].content) if messages else ""
+        reply = _turn_receipts.pop(thread_id).reply(reply)  # LANGGRAPH_MINI_RECEIPT=on 이면 영수증을 붙임
     return JSONResponse({"reply": reply, "waiting_for_confirmation": False})
 
 
