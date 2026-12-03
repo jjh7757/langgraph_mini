@@ -1,0 +1,62 @@
+# 운영 데모(공용 EC2 서버 deploy-server) — 에이전트 웹 + 은행 A 두 컨테이너.
+# setup_server.sh 가 /srv/virtual-financial-services/ 에 두고, 서버의 deploy-app 스크립트가
+# ECR_REGISTRY / APP_NAME / IMAGE_TAG 를 채워 `docker compose pull && up -d` 한다(.github/workflows/deploy.yml).
+#
+# - 공용 Postgres · Redis · Caddy 와 같은 `web` 네트워크(external). 호스트로 포트를 열지 않는다.
+# - 은행 A 는 Caddy 에 걸지 않는다(에이전트만 http://virtual-financial-services-bank:8001 로 부름).
+# - 다른 은행 이체(허브)는 붙이지 않는다 — 운영 ClearingHub 에 새 참가자를 만들지 않으려고. 그래서 은행 A 의
+#   BANK_HUB_* 가 비어 있고 다른 은행 이체는 "설정 없음"으로 거절된다.
+# - 비밀은 .env(에이전트) · bank.env(은행 A) — setup_server.sh 가 서버에서 만들고 커밋하지 않는다.
+
+services:
+  app:
+    image: ${ECR_REGISTRY}/${APP_NAME}:${IMAGE_TAG:-latest}
+    container_name: ${APP_NAME}
+    restart: unless-stopped
+    env_file:
+      - .env
+    networks:
+      - web
+    expose:
+      - "8000"
+    volumes:
+      - ./terms:/terms:ro                 # 약관 PDF(setup 때 terms.fetch 로 받음)
+      - ./terms_index:/terms_index        # 임베딩 캐시(있으면 similarity, 없으면 bm25)
+    depends_on:
+      bank:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 448M
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/chat', timeout=4)"]
+      interval: 30s
+      timeout: 6s
+      retries: 3
+      start_period: 60s
+
+  bank:
+    image: ${ECR_REGISTRY}/${APP_NAME}-bank:${IMAGE_TAG:-latest}
+    container_name: ${APP_NAME}-bank
+    restart: unless-stopped
+    env_file:
+      - bank.env
+    networks:
+      - web
+    expose:
+      - "8001"
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/', timeout=4)"]
+      interval: 30s
+      timeout: 6s
+      retries: 5
+      start_period: 60s
+
+networks:
+  web:
+    external: true
