@@ -2,14 +2,12 @@
 
 > 자연어로 계좌 · 카드 · 청구서를 관리하는 LangGraph 에이전트(Gemini)입니다. 잔액이나 상태를 바꾸는 작업은 사용자 승인 뒤에만 실행합니다.
 
-🔗 [서비스 바로가기](https://virtual-financial-services.ai-agent-develop.cloud/chat)
-
 ![대화 · 승인 계층](설계초안/4_아키텍처_대화승인계층.svg)
 
 ---
 
 ## 프로젝트 정보
-- 운영: AWS EC2 에 배포한 데모 서비스입니다(전부 가짜 데모 데이터 · 데모 계좌이며 실제 결제 · 개인정보는 아닙니다).
+- 운영: AWS EC2 에 데모 서비스로 배포했습니다(전부 가짜 데모 데이터 · 데모 계좌). 지금은 데모 서버가 내려가 있습니다.
 - 화면: 터미널 CLI 와 은행 앱 형태의 웹 화면(대시보드 · 계좌 · 이체 · 카드 · 청구서 + 챗봇)이 같은 백엔드를 씁니다.
 
 ## 주요 기능
@@ -38,18 +36,7 @@
 | 배포 | Docker, GitHub Actions(OIDC), Amazon ECR, SSM, EC2, Caddy, Terraform(ECR) |
 
 ## 아키텍처
-```
-CLI / 웹 화면(챗봇) ── LangGraph Agent (LLM + 22개 tool, ReAct)
-                         └─ Propose Tools (제안 전용)
-웹 화면(버튼) ────────────┐
-                          ▼
-              Orchestration Service (승인 · 되묻기 · 복구 · 소유권 검증)
-                          ▼  승인 뒤에만
-              Account / Card / Billing Service
-                          ▼
-              Repository → Memory(테스트) / JSON(CLI) / Postgres + Redis(웹)
-```
-![실제 배포 구조](최종설계자료/9_아키텍처_배포_AWS_실제.svg)
+![아키텍처](docs/architecture.png)
 
 ## 기술적 고민
 ### 상태를 바꾸는 작업은 사용자 승인 뒤에만 실행
@@ -67,7 +54,7 @@ CLI / 웹 화면(챗봇) ── LangGraph Agent (LLM + 22개 tool, ReAct)
 - 해결 → 결과: `thinking_budget=1024` 로 고정해 해결했습니다.
 
 ## 운영
-- 기존 EC2 + Caddy + 공용 Postgres/Redis 를 재사용하고, `main` push 마다 GitHub Actions → ECR → SSM 으로 배포합니다.
+- 운영할 때는 기존 EC2 + Caddy + 공용 Postgres/Redis 를 재사용하고, `main` push 마다 GitHub Actions → ECR → SSM 으로 배포했습니다. 지금은 데모 서버가 내려가 있습니다.
 - 운영 주소에서 실제 Gemini 로 조회 · 이체 제안 · 자연어 승인 · 잔액 반영까지 확인했고, 잔액 변화는 Postgres 에서 직접 조회해 검증했습니다.
 
 ## 더 알아보기
