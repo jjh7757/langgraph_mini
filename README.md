@@ -55,7 +55,7 @@ flowchart LR
 # 0) 약관 PDF(저장소에 없음) — 하나은행 공식 사이트에서 받아 sha256 확인
 uv run python -m langgraph_mini.terms.fetch
 # 1) (채팅을 쓰려면) 루트 .env 에 GOOGLE_API_KEY. 없어도 스택 · 운영자 화면 · 확인 스크립트는 돈다
-# 2) 한 번에 — clearing-hub 저장소가 이 저장소 옆(../clearing-hub)에 있어야 한다(빌드 문맥)
+# 2) 한 번에 — 허브는 GitHub 의 clearing-hub(고정 커밋)를 받아 빌드한다(옆 폴더로: CLEARING_HUB_CONTEXT=../clearing-hub)
 docker compose up -d --build
 # 3) 브라우저: http://127.0.0.1:18080/chat (에이전트 웹) · http://127.0.0.1:18080/ops/trace (운영자 화면)
 #    운영자 토큰: docker compose exec agent sh -c '. /secrets/agent.env && echo $LANGGRAPH_MINI_OPS_TOKEN'
@@ -71,7 +71,7 @@ docker compose down -v
 | `pod` | 네트워크 이름공간 하나 — 아래 넷이 127.0.0.1 로 서로 부름 | 127.0.0.1:18080(에이전트 웹) · 127.0.0.1:18001(은행 A) |
 | `postgres` | 은행 A(`bank`) · 에이전트(`agent`) · 허브 devserver(`hub`) DB | 열지 않음 |
 | `redis` | 에이전트 승인 대기 · 후속 메시지 · 추적 | 열지 않음 |
-| `hub` | `../clearing-hub` 의 Dockerfile 그대로 빌드, devserver(허브 :8000 + SimBank 902 :8100) | 열지 않음 |
+| `hub` | GitHub clearing-hub(고정 커밋)의 Dockerfile 그대로 빌드, devserver(허브 :8000 + SimBank 902 :8100) | 열지 않음 |
 | `bank-register` | 한 번: 비밀 만들기(JWT · 서명키 · 관리자 · 운영자 토큰 → `secrets` 볼륨) + 셀프 등록 + 예치금 | — |
 | `bank` | 은행 A: 마이그레이션 → 시드 → uvicorn :8001 | 18001 |
 | `agent` | 에이전트 웹 :8080(`LANGGRAPH_MINI_BACKEND=bank`), Gemini 키는 `.env` 를 `env_file` 로만 | 18080 |
@@ -125,9 +125,9 @@ uv run --group eval python -m evals.run_eval --priority all --local --hub-stack 
 
 ## 출처
 
-- 계층 구조 · 응답 규칙 · 오류 코드 규칙: AvengersBank 팀 프로젝트 <https://github.com/jjh7757/avengers-bank>(구현은 본인, `bank/README.md`).
-- 약관 검색(청킹 · bm25 · similarity · hybrid · Kiwi 토큰화): <https://github.com/jjh7757/rag-web> 의 `rag.py` 에서 검색 부분만 옮김.
-- 은행 간 중계 허브 · SimBank: ClearingHub 저장소(`../clearing-hub`, `docs/SPEC.md`) — 로컬 devserver 만 사용.
+- 계층 구조 · 응답 규칙 · 오류 코드 규칙: 본인이 먼저 만든 은행 서버 뼈대 AvengersBank(11-04, 보관된 저장소 <https://github.com/jjh7757/avengers-bank>) — 설계 문서는 `bank/docs/initial-design-avengers-bank/` 로 옮김.
+- 약관 검색(청킹 · bm25 · similarity · hybrid · Kiwi 토큰화): 본인의 공공문서 RAG <https://github.com/jjh7757/rag-web>(보관됨) 의 `rag.py` 에서 검색 부분만 옮김.
+- 은행 간 중계 허브 · SimBank: 본인의 ClearingHub 저장소 <https://github.com/jjh7757/clearing-hub>(`docs/SPEC.md`, 운영 배포 · 다른 팀원 은행들이 붙어 본 허브) — 여기서는 로컬 devserver 만 사용.
 - 약관 문서: 하나은행 공식 사이트의 공개 PDF 5개(예금거래 기본약관 2023.3 · 적립식예금 약관 2016 · 정기적금 요약 상품설명서 ·
   전자금융거래 기본약관 2016 · 전자금융서비스 이용약관 2023.9). **PDF 는 저장소에 없습니다** — 주소 · sha256 목록은
   `src/langgraph_mini/terms/catalog.py`, 받기는 `uv run python -m langgraph_mini.terms.fetch`.
