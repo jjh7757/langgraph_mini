@@ -42,6 +42,7 @@ HUB_ENV = {"RETRY_INTERVAL_SECONDS": "1", "RECEIVER_TIMEOUT_SECONDS": "1", "SIM_
 BANK_ENV = {"BANK_INTERBANK_WORKER_INTERVAL_SECONDS": "1", "BANK_INTERBANK_SENDING_GRACE_SECONDS": "1",
             "BANK_HUB_TIMEOUT_SECONDS": "8"}
 METRIC_KEYS = ["dup_debit", "unapproved", "mismatch_exec", "wrong_notice"]
+CRASHY_FAULTS = (3, 8)  # "출금 · 이체 커밋 직후 죽는" 은행 A 프로세스를 쓰는 장애(8 = 장애 3 의 같은 은행 판, 6단계)
 
 
 class Crashy:
@@ -151,7 +152,7 @@ def run_fault(ctx: Ctx, fault: int, repeat: int, workers: int) -> dict:
         rec.seconds = time.monotonic() - t0
         return rec
 
-    pool_size = len(ctx.crashy_all) if fault == 3 else workers
+    pool_size = len(ctx.crashy_all) if fault in CRASHY_FAULTS else workers
     with ThreadPoolExecutor(max_workers=pool_size) as pool:
         for rec in pool.map(one, range(repeat)):
             records.append(rec)
@@ -286,8 +287,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repeat", type=int, default=100)
     parser.add_argument("--variant", choices=["safe", "ablated"], default="safe")
     parser.add_argument("--only", help="쉼표로 구분한 장애 번호(예: 1,4)")
-    parser.add_argument("--workers", type=int, default=8, help="반복 병렬 수(장애 3 은 --crashy 수)")
-    parser.add_argument("--crashy", type=int, default=4, help="장애 3 의 '출금 직후 죽는' 은행 프로세스 수")
+    parser.add_argument("--workers", type=int, default=8, help="반복 병렬 수(장애 3 · 8 은 --crashy 수)")
+    parser.add_argument("--crashy", type=int, default=4, help="장애 3 · 8 의 '커밋 직후 죽는' 은행 프로세스 수")
     parser.add_argument("--table", nargs=2, metavar=("SAFE_JSON", "ABLATED_JSON"), help="두 결과를 나란히 표로")
     args = parser.parse_args(argv)
 
@@ -315,7 +316,7 @@ def main(argv: list[str] | None = None) -> int:
                          deposit=1_000_000_000, proxy=False) as stack:
         key_log = KeyLog()
         ctx = Ctx(args.variant, stack, work, key_log)
-        if 3 in faults:
+        if any(f in CRASHY_FAULTS for f in faults):
             ctx.start_crashy(args.crashy)
         print(f"  준비 끝({time.monotonic() - t0:.0f}초): 허브 {stack.hub_url} · 은행 A {stack.bank_url}", flush=True)
         for fault in faults:

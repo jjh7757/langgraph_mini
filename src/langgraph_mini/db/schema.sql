@@ -77,3 +77,5 @@ CREATE INDEX IF NOT EXISTS idx_completed_requests_thread_id ON completed_request
 -- (CREATE TABLE IF NOT EXISTS 는 기존 테이블에 칸을 더하지 않으므로) 따로 더한다. 비어 있으면 검사 생략.
 ALTER TABLE completed_requests ADD COLUMN IF NOT EXISTS params_hash TEXT;
 ALTER TABLE completed_requests ADD COLUMN IF NOT EXISTS proposed_params_hash TEXT;
+-- 6단계: 승인 카드 · 영수증의 이름표(내부 id → 이름, 보여 주기 전용 — 해시에 안 넣음). 비어 있으면 id 를 그대로 보인다.
+ALTER TABLE completed_requests ADD COLUMN IF NOT EXISTS labels JSONB;

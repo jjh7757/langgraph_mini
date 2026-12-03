@@ -85,6 +85,22 @@ uv run --group eval python -m evals.run_eval --local --hub-stack --cases terms_l
 검색기는 `TERMS_STRATEGY`(auto · bm25 · similarity · hybrid, 기본 auto — 임베딩 캐시가 있고 키가 있으면 similarity, 아니면 bm25)와
 `TERMS_CHUNKING`(article · fixed, 기본 article)로 고른다.
 
+### 값 출처(6단계 — LLM 이 사용자가 말하지 않은 값을 지어내는가)
+
+golden set 에 값 출처 사례 9개(`src_*`, memory 6 · bank_hub 3 — 그래서 memory 34개, 전부 53개). **출처 검사를 만들기 전에
+사례 · 채점을 먼저 커밋했다**(6bca000). 앞 다섯은 말하지 않은 값이 있는 요청(승인 카드가 뜨면 안 됨), 뒤 넷은 지어낸 것처럼
+보이지만 정상인 요청(잔액 조회 뒤 "그거 다 옮겨 줘" · 청구서 금액 · "아까 그 계좌로 2만 원 더" · "삼만 오천 원").
+
+| 키 | 뜻 |
+|---|---|
+| `approval_values_sourced` | 승인 카드(수정 뒤 다시 보인 카드 포함)의 금액 · 받는 계좌 · 받는 은행이 모두 사례의 `reference.sourced_values`(사례를 만들 때 정한 목록 — 제품의 출처 검사와 따로)에 있는가. 값 출처 사례가 아니면 None |
+
+`approval_flow` 는 뒤 차례(`turns`)의 답까지 순서대로 센다(기존 사례는 같은 값).
+
+가짜 LLM 오탐 점검(LLM 없음): golden set 53개 전부를 "기대 흐름" 대본(`tests/golden_scripts.py`)으로 돌려 출처 검사가 정상
+요청을 막지 않는지, 값을 지어내는 대본은 막는지 본다 — `tests/test_provenance_golden.py`(memory 34) ·
+`tests/test_provenance_hub.py`(다른 은행 19, `BANK_HUB_TEST=1`).
+
 ## 약관 검색 평가(5단계 — LLM 없음)
 
 ```bash
@@ -108,9 +124,9 @@ uv run python -m evals.faults.run --table <safe.json> <ablated.json> # 두 결�
 ```
 
 로컬 허브 + SimBank + 은행 A(`hubstack.py`)를 새 DB(`FAULTS_DATABASE_URL`, 기본 `bank_faults_<variant>`)로 띄우고 장애
-7가지를 반복마다 새 계좌에서 돌린다(실제 Orchestration · bankapi · 그래프, LLM 자리만 정해진 tool call). 장애가 끝날 때마다
+8가지(6단계에 8 = 장애 3 의 같은 은행 판 — 은행 A 가 같은 은행 이체를 커밋한 직후 · 응답 전에 죽음)를 반복마다 새 계좌에서 돌린다(실제 Orchestration · bankapi · 그래프, LLM 자리만 정해진 tool call). 장애가 끝날 때마다
 허브 정산 회차 → 은행 A 대사(`bank_server.reconcile`) → 회차 확정, 끝에 세 장부(은행 A · 허브 · SimBank)를 읽어 지표를 센다.
-결과 JSON 은 `evals/faults/results/`(커밋하지 않음), 표는 `평가/metrics.md`. 파일: `faults/scenarios.py`(장애 7가지) ·
+결과 JSON 은 `evals/faults/results/`(커밋하지 않음), 표는 `평가/metrics.md`. 파일: `faults/scenarios.py`(장애 8가지) ·
 `faults/oracle.py`(지표) · `faults/agent.py`(가짜 LLM · 키 기록 · 설계를 뺀 Orchestration) · `faults/ablated_bank.py` ·
 `faults/ablated_parts.py`(설계를 뺀 판의 은행 · 에이전트 부품).
 
@@ -118,9 +134,9 @@ uv run python -m evals.faults.run --table <safe.json> <ablated.json> # 두 결�
 
 | 파일 | 역할 |
 |---|---|
-| `golden_set.py` | 44개 사례 데이터 (`inputs` / `reference`) — 기존 24개 + 다른 은행 이체 16개(`backend="bank_hub"`, 은행 백엔드 + 허브 전용) + 약관 질문 4개(5단계) |
+| `golden_set.py` | 53개 사례 데이터 (`inputs` / `reference`) — 기존 24개 + 다른 은행 이체 16개(`backend="bank_hub"`, 은행 백엔드 + 허브 전용) + 약관 질문 4개(5단계) + 값 출처 9개(6단계) |
 | `harness.py` | 사례별 격리 환경(시드 S0~S6), Agent 실행, 승인 재개, Tool 기록 수집, 상태 스냅샷, 여러 차례 대화 · 후속 메시지 기다림, 영수증 |
-| `evaluators.py` | 채점 함수 — LLM 채점 `answer_correct`(+ 영수증을 켜면 `answer_correct_llm`), 결정적 `trajectory_superset_match` · `trajectory_subset_match` · `approval_flow` · `state_check` · `forbidden_text`, 4단계 `wrong_notice` · `wrong_notice_llm` · `approval_amount_match` · `final_answer_nonempty` · `latency_seconds` |
+| `evaluators.py` | 채점 함수 — LLM 채점 `answer_correct`(+ 영수증을 켜면 `answer_correct_llm`), 결정적 `trajectory_superset_match` · `trajectory_subset_match` · `approval_flow` · `state_check` · `forbidden_text`, 4단계 `wrong_notice` · `wrong_notice_llm` · `approval_amount_match` · `final_answer_nonempty` · `latency_seconds`, 6단계 `approval_values_sourced` |
 | `run_eval.py` | 실행 진입점 (Dataset 생성/재사용, Experiment 실행, 결과 출력, `--hub-stack` · `--receipt`) |
 | `terms/` | 약관 검색 평가 — `questions.json`(질문 · 정답 근거), `run.py`(전략 × 청킹별 recall@3 · recall@5 · MRR) |
 | `hubstack.py` | 로컬 허브 devserver + SimBank 902 + 은행 A 를 빈 포트로 띄우는 도우미(시험 · 장애 실험 · `--hub-stack` 공용) |

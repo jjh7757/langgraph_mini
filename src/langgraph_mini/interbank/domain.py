@@ -23,6 +23,15 @@ class RecipientInfo:
 
 
 @dataclass
+class SameBankRecipient:
+    """같은 은행 계좌번호 수취 조회 결과(6단계) — 같은 은행 이체(account.transfer)의 to_id 와 승인 카드의 이름."""
+
+    account_id: str
+    to_account: str
+    holder_name: str
+
+
+@dataclass
 class InterbankTransfer:
     transfer_id: str  # 허브 transfer_id(내부 식별자 — 사용자에게 보여 주지 않는다)
     from_id: str
@@ -74,6 +83,10 @@ class InterbankSameBankError(Exception):
     """받는 은행이 내 은행 — 은행 안 이체(transfer_money)를 써야 함."""
 
 
+class InvalidAccountNumberError(Exception):
+    """계좌번호 형식이 아님(은행 422 INVALID_ACCOUNT_NUMBER, 6단계) — 받는 은행에 묻지 않았다."""
+
+
 class RecipientHolderChangedError(Exception):
     """승인 카드에 보인 이름과 보내기 직전 조회한 예금주가 다름(은행 409 HOLDER_CHANGED) — 돈은 안 움직임(D3)."""
 
@@ -101,6 +114,10 @@ def in_progress(transfer: InterbankTransfer) -> InProgress:
 class InterbankService(Protocol):
     def inquire_recipient(self, to_bank: str, to_account: str) -> RecipientInfo: ...
 
+    def inquire_same_bank(self, to_account: str) -> SameBankRecipient:
+        """같은 은행 계좌번호 → 받는 사람 이름 · 계좌 id(6단계). 남의 계좌 목록은 주지 않는다."""
+        ...
+
     def transfer(
         self, from_id: str, to_bank: str, to_account: str, amount: int, holder_name: str
     ) -> InterbankTransfer | InProgress: ...
@@ -119,6 +136,9 @@ class UnsupportedInterbankService:
 
     def inquire_recipient(self, to_bank: str, to_account: str) -> RecipientInfo:
         raise InterbankNotSupportedError(self.MESSAGE)
+
+    def inquire_same_bank(self, to_account: str) -> SameBankRecipient:
+        raise InterbankNotSupportedError("계좌번호로 보내기는 은행 백엔드(LANGGRAPH_MINI_BACKEND=bank)에서만 지원합니다.")
 
     def transfer(self, from_id, to_bank, to_account, amount, holder_name):
         raise InterbankNotSupportedError(self.MESSAGE)

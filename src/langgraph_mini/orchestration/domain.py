@@ -61,6 +61,24 @@ class InProgress:
     check_params: dict
 
 
+RECHECK_ACTION = "orchestration.recheck"  # 결과 모름(OutcomeUnknownError)인 요청의 후속 확인 — 같은 키로 다시 실행
+
+
+@dataclass
+class Rechecked:
+    """recheck 결과 — 후속 메시지(followups)가 보는 값(is_final · final_message() · to_action_result())."""
+
+    is_final: bool
+    result: ActionResult | None = None
+    message: str = ""
+
+    def final_message(self) -> str:
+        return self.message
+
+    def to_action_result(self) -> ActionResult:
+        return self.result
+
+
 @dataclass
 class PendingRequest:
     """승인 대기(또는 이미 종결된) 요청 한 건.
@@ -86,6 +104,9 @@ class PendingRequest:
     # 둘 다 None 이면 이 필드가 생기기 전에 저장된 요청(검사 생략).
     params_hash: str | None = None
     proposed_params_hash: str | None = None
+    # 6단계: 승인 카드 · 영수증에 보일 이름표(내부 id → 사람이 아는 이름, 예: {"demo-acc-1": "생활비"}). 보여 주기
+    # 전용이라 승인 내용 해시(D3)에 넣지 않는다 — 받는 사람 이름처럼 실행에 쓰이는 값은 params 에 있다(holder_name).
+    labels: dict = field(default_factory=dict)
 
 
 class NotOwnerError(Exception):
@@ -111,6 +132,12 @@ class PendingRequestNotPendingError(Exception):
 class IdempotencyConflictError(Exception):
     """같은 request_id(= 멱등 키)인데 내용이 다른 요청 — propose() 에 다른 params 가 오거나,
     은행이 409 IDEMPOTENCY_KEY_REUSED 를 줄 때. 조용히 앞의 것을 돌려주지 않고 거절한다."""
+
+
+class OutcomeUnknownError(Exception):
+    """실행형 호출을 보냈는데 결과를 모름(6단계 — D2 를 모든 실행형 액션으로): 연결 끊김 · 타임아웃 · 이유 없는 5xx 등
+    으로 은행의 답을 못 받음. 은행이 이미 실행(커밋)했을 수도 있으므로 실패로 단정하지 않는다 — approve() 는 "처리 중"으로
+    두고 같은 request_id(= Idempotency-Key)로 다시 물어(recheck) 확정한다. 도메인 서비스 구현(bankapi)이 낸다."""
 
 
 class ApprovalMismatchError(Exception):

@@ -43,6 +43,7 @@ from ..card.domain import (
 )
 from ..interbank.domain import (
     InterbankSameBankError,
+    InvalidAccountNumberError,
     InterbankTransfer,
     InterbankTransferStatus,
     RecipientHolderChangedError,
@@ -82,6 +83,7 @@ ERROR_CODE_EXCEPTIONS: dict[str, type[Exception]] = {
     "RECIPIENT_NOT_FOUND": RecipientNotFoundError,
     "HOLDER_CHANGED": RecipientHolderChangedError,
     "INTERBANK_TRANSFER_FORBIDDEN": NotOwnerError,
+    "INVALID_ACCOUNT_NUMBER": InvalidAccountNumberError,  # 6단계: 계좌번호 형식(422)
     # 멱등 키
     "IDEMPOTENCY_KEY_REUSED": IdempotencyConflictError,
     # 형식(금액 0 이하 · 별명 길이 등) — 원본 도메인은 ValueError

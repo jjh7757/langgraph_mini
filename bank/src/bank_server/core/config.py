@@ -42,7 +42,8 @@ class Settings(BaseSettings):
     # GET /v1/admin/trace/{idempotency_key} 의 관리자 토큰(X-Admin-Token). 사용자 JWT 와 따로다.
     # 비어 있으면 관리자 API 는 늘 403(꺼짐). 저장소에 커밋하지 않는다(환경 변수 · 볼륨의 파일).
     admin_token: SecretStr | None = None
-    # 시험 전용: 출금을 커밋한 직후 허브를 부르기 전에 프로세스를 죽인다(장애 흉내).
+    # 시험 전용: 출금을 커밋한 직후 허브를 부르기 전에 프로세스를 죽인다(장애 흉내). 6단계부터 같은 은행 이체
+    # (POST /v1/transfers)도 이체를 커밋한 직후 · 응답 전에 죽는다(장애 주입 3 의 같은 은행 판).
     # enable_test_endpoints 가 함께 켜져 있을 때만 듣는다. 운영에서는 절대 켜지 않는다.
     test_crash_after_debit: bool = False
 

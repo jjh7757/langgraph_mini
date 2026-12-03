@@ -54,3 +54,16 @@ class SplitTransferResponse(BaseModel):
     from_balance_after: int
     transfers: list[SplitTransferItem]
     created_at: datetime
+
+
+class RecipientInquiry(BaseModel):
+    """POST /transfers/inquiry — 같은 은행 계좌번호 → 받는 사람(6단계). 돈은 움직이지 않는다. 남의 계좌 목록은 주지 않는다
+    (번호를 알아야 그 한 계좌의 이름 · id 를 받는다 — 다른 은행 수취 조회와 같은 원칙)."""
+
+    to_account: Annotated[str, Field(min_length=1, max_length=50)]
+
+
+class RecipientResponse(BaseModel):
+    account_id: str  # 같은 은행 이체(POST /transfers)의 to_account_id 에 넣을 값
+    account_number: str
+    holder_name: str

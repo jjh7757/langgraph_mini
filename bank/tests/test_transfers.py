@@ -223,3 +223,28 @@ async def test_transfer_requires_auth(client):
         headers={"Idempotency-Key": "k"},
     )
     assert r.status_code == 401
+
+
+# ── 6단계: 같은 은행 계좌번호 수취 조회 ──────────────────────────────────────
+
+
+async def test_same_bank_inquiry_gives_name_and_id_by_number_only(client, factory):
+    from bank_server.domains.accounts.models import Account
+
+    me, headers = await factory.user("데모")
+    other, _ = await factory.user("김철수")
+    target = await factory.account(other, 300_000)
+    async with SessionLocal() as db:
+        number = await db.scalar(select(Account.account_number).where(Account.account_id == target))
+
+    r = await client.post("/v1/transfers/inquiry", json={"to_account": number}, headers=headers)
+    assert r.status_code == 200
+    assert r.json()["data"] == {"account_id": target, "account_number": number, "holder_name": "김철수"}
+    assert "balance" not in r.json()["data"]  # 남의 잔액은 주지 않음
+
+    r = await client.post("/v1/transfers/inquiry", json={"to_account": "901-9999-99"}, headers=headers)
+    assert r.status_code == 404 and r.json()["error"]["code"] == "ACCOUNT_NOT_FOUND"
+    r = await client.post("/v1/transfers/inquiry", json={"to_account": "철수"}, headers=headers)
+    assert r.status_code == 422 and r.json()["error"]["code"] == "INVALID_ACCOUNT_NUMBER"
+    r = await client.post("/v1/transfers/inquiry", json={"to_account": number})
+    assert r.status_code == 401

@@ -129,7 +129,9 @@ def test_interbank_completed_chain_with_hub_admin_and_bank_kept_raw(env):
 
     orchestration, _ = env.agent(trace_repo=MemoryTraceRepository())
     call = f"ops-ok-{uuid.uuid4().hex[:8]}"
-    _run(orchestration, _interbank_scene(call, OK_ACCOUNT, 20_000, "보냈어요."), "철수한테 2만 원", call)
+    # 6단계: 받는 은행 · 계좌번호 · 금액이 사용자 말에 있어야 승인 카드가 뜬다(출처 검사)
+    _run(orchestration, _interbank_scene(call, OK_ACCOUNT, 20_000, "보냈어요."), f"철수한테 902은행 {OK_ACCOUNT}로 2만 원",
+         call)
     trace = _trace(_client(orchestration, env), call)
     [ib] = trace["bank"]["data"]["interbank_transfers"]
     tid = ib["transfer_id"]
@@ -156,7 +158,7 @@ def test_interbank_pending_then_completed_chain(env):
     try:
         call = f"ops-slow-{uuid.uuid4().hex[:8]}"
         app, config, _ = _run(orchestration, _interbank_scene(call, SLOW_ACCOUNT, 30_000, "처리 중이에요."),
-                              "철수한테 3만 원(느린 계좌)", call)
+                              f"철수한테 902은행 {SLOW_ACCOUNT}로 3만 원(느린 계좌)", call)
         client = _client(orchestration, env)
         early = _trace(client, call)
         assert early["orchestration"]["status"] == "처리중" and early["orchestration"]["first_result"]["status"] == "처리중"

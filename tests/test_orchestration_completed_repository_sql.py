@@ -52,3 +52,12 @@ def test_save_upserts_on_conflict(pg_conn):
     repo.save(_request(status=PendingStatus.REJECTED, result=None))
 
     assert repo.find_by_request_id("r1").status is PendingStatus.REJECTED
+
+
+def test_labels_round_trip(pg_conn):
+    """6단계: 승인 카드 · 영수증의 이름표(보여 주기 전용)도 남는다."""
+    repo = SqlCompletedRequestRepository()
+    request = _request(labels={"a1": "생활비", "a2": "저축"})
+    repo.save(request)
+
+    assert repo.find_by_request_id("r1").labels == {"a1": "생활비", "a2": "저축"}

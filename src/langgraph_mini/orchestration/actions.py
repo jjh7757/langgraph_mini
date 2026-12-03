@@ -24,6 +24,7 @@ from ..card.services.reissue import CardReissueService
 from ..card.services.status import CardStatusService
 from ..interbank.domain import InterbankService, UnsupportedInterbankService
 from . import ownership as own
+from . import provenance as prov
 
 
 @dataclass
@@ -60,6 +61,9 @@ class ActionSpec:
     required_params: list[str]
     verify_owner: Callable[[dict, str], None]  # (params, requester_id) -> None, 실패 시 NotOwnerError
     execute: Callable[[dict, Services], Any]  # (params, services) -> 실행 결과
+    # 6단계: 이 액션의 돈 · 받는 곳 값(금액 · 받는 계좌 · 받는 은행)을 뽑는 함수 — 출처 검사(provenance.py)가 본다.
+    # None 이면 검사할 값이 없는 액션(카드 · 청구서 · 별명 · 조회).
+    sourced: Callable[[dict], "prov.Sourced"] | None = None
 
 
 def build_actions(repos: Repos) -> dict[str, ActionSpec]:
@@ -82,6 +86,7 @@ def build_actions(repos: Repos) -> dict[str, ActionSpec]:
             execute=lambda p, services: services.account_transfer.transfer(
                 p["from_id"], p["to_id"], p["amount"]
             ),
+            sourced=prov.sourced_transfer,
         ),
         "account.confirm_conditional_transfer": ActionSpec(
             required_params=["quote"],
@@ -89,6 +94,7 @@ def build_actions(repos: Repos) -> dict[str, ActionSpec]:
             execute=lambda p, services: services.account_transfer.confirm_conditional_transfer(
                 p["quote"]
             ),
+            sourced=prov.sourced_conditional,
         ),
         "account.transfer_split": ActionSpec(
             required_params=["from_id", "targets"],
@@ -96,6 +102,7 @@ def build_actions(repos: Repos) -> dict[str, ActionSpec]:
             execute=lambda p, services: services.account_transfer.transfer_split(
                 p["from_id"], p["targets"]
             ),
+            sourced=prov.sourced_split,
         ),
         # ── account: 조회형 ──────────────────────────────────────────
         "account.get_account": ActionSpec(
@@ -235,12 +242,19 @@ def build_actions(repos: Repos) -> dict[str, ActionSpec]:
             execute=lambda p, services: services.interbank.transfer(
                 p["from_id"], p["to_bank"], p["to_account"], p["amount"], p["holder_name"]
             ),
+            sourced=prov.sourced_interbank,
         ),
         # ── interbank: 조회형 ──────────────────────────────────────────
         "interbank.inquire_recipient": ActionSpec(
             required_params=["to_bank", "to_account"],
             verify_owner=lambda p, rid: None,  # 남의 계좌 이름 조회가 목적(돈은 안 움직임). 사용자 토큰으로 부른다
             execute=lambda p, services: services.interbank.inquire_recipient(p["to_bank"], p["to_account"]),
+        ),
+        # 같은 은행 계좌번호 → 받는 사람 이름 · 계좌 id(6단계). transfer_money 가 to_id 에 계좌번호를 받으면 부른다.
+        "interbank.inquire_same_bank": ActionSpec(
+            required_params=["to_account"],
+            verify_owner=lambda p, rid: None,  # 번호를 아는 계좌 하나의 이름 조회(돈은 안 움직임). 사용자 토큰으로 부른다
+            execute=lambda p, services: services.interbank.inquire_same_bank(p["to_account"]),
         ),
         # 후속 확인용(followups) — 챗봇 tool 로는 두지 않는다. 남의 이체면 은행이 403 → NotOwnerError.
         "interbank.get_transfer": ActionSpec(

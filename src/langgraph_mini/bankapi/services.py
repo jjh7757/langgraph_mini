@@ -20,6 +20,7 @@ from ..interbank.domain import (
     InterbankTransferFailedError,
     InterbankTransferStatus,
     RecipientInfo,
+    SameBankRecipient,
     in_progress,
 )
 from ..orchestration.call_context import bind_request_id, current_request_id
@@ -27,7 +28,7 @@ from ..orchestration.domain import InProgress
 from ..orchestration.domain import NotOwnerError
 from . import mapping
 from .client import BankClient
-from .errors import BankApiError
+from .errors import BankApiError, is_outcome_unknown
 from .session import current_credentials
 
 
@@ -233,18 +234,13 @@ class BankBillPaymentService:
         return mapping.to_bill_payment_attempts(data)
 
 
-# 은행이 이유를 밝힌 5xx — 돈을 움직이기 전에 멈췄다는 뜻(수취 조회 단계 · 설정 없음)이라 "결과 모름"이 아니다.
-_NOT_EXECUTED_5XX = {"HUB_UNAVAILABLE", "RECEIVER_UNAVAILABLE", "HUB_REJECTED", "INTERBANK_NOT_CONFIGURED"}
 # 은행이 처리하지 않았다고 답한 업무 오류(잔액 부족 · 이름 바뀜 · 남의 계좌 등) — mapping 이 돌려주는 도메인 예외들.
 _BUSINESS_ERRORS = tuple({*mapping.ERROR_CODE_EXCEPTIONS.values(), NotOwnerError})
 
 
 def outcome_unknown(exc: BankApiError) -> bool:
-    """실행형 호출을 보냈는데 결과를 모름: 연결 끊김 · 타임아웃(BANK_UNAVAILABLE) 또는 재시도 끝까지 이유 없는 5xx.
-    은행이 출금을 커밋한 뒤 죽었을 수도 있으므로 실패로 단정하지 않는다(D2)."""
-    if exc.code == "BANK_UNAVAILABLE":
-        return True
-    return (exc.status_code or 0) >= 500 and exc.code not in _NOT_EXECUTED_5XX
+    """실행형 호출을 보냈는데 결과를 모름(errors.is_outcome_unknown — 6단계에 모든 실행형 호출이 쓰도록 옮김)."""
+    return is_outcome_unknown(exc)
 
 
 class BankInterbankService:
@@ -267,6 +263,12 @@ class BankInterbankService:
     def inquire_recipient(self, to_bank: str, to_account: str) -> RecipientInfo:
         data = self._client.query_post("/v1/interbank/inquiry", {"to_bank": to_bank, "to_account": to_account})
         return RecipientInfo(to_bank=data["to_bank"], to_account=data["to_account"], holder_name=data["holder_name"])
+
+    def inquire_same_bank(self, to_account: str) -> SameBankRecipient:
+        """같은 은행 계좌번호 수취 조회(6단계, POST /v1/transfers/inquiry) — 이름 · 계좌 id. 상태를 바꾸지 않는다."""
+        data = self._client.query_post("/v1/transfers/inquiry", {"to_account": to_account})
+        return SameBankRecipient(account_id=data["account_id"], to_account=data["account_number"],
+                                 holder_name=data["holder_name"])
 
     def _post(self, from_id: str, to_bank: str, to_account: str, amount: int, holder_name: str):
         return self._client.execute(

@@ -33,6 +33,7 @@ class FakeHub:
         self.transfers: dict[str, dict] = {}
         self.deposits: dict[str, int] = {}
         self.posts: list[str] = []
+        self.inquiries: list[str] = []  # 6단계: 받는 사람 조회로 허브에 물은 계좌번호
         self.faults: list[str] = []
         self.holder = "김철수"
 
@@ -54,6 +55,7 @@ class FakeHub:
         assert request.headers["x-bank-code"] == "901" and request.headers["x-api-key"] == "chk_test"
         if path == "/v1/inquiry":
             data = json.loads(request.content)
+            self.inquiries.append(data["to_account"])
             if data["to_account"].endswith("0002"):
                 return self._signed(request, 404, {"error": "ACCOUNT_NOT_FOUND", "message": "받는 계좌를 찾을 수 없습니다"})
             return self._signed(request, 200, {**data, "holder_name": self.holder})
@@ -126,6 +128,21 @@ async def test_inquiry_and_same_bank(client, factory, fake_hub):
     assert r.status_code == 404 and r.json()["error"]["code"] == "RECIPIENT_NOT_FOUND"
     r = await client.post("/v1/interbank/inquiry", json={"to_bank": "901", "to_account": "x"}, headers=headers)
     assert r.status_code == 400 and r.json()["error"]["code"] == "SAME_BANK"
+
+
+async def test_inquiry_rejects_malformed_account_before_asking_hub(client, factory, fake_hub):
+    """6단계: 계좌번호 형식이 틀리면 422 — 허브 · 받는 은행에 묻지 않는다(가짜 은행이 아무 번호에나 이름을 주는 것에
+    기대지 않음). 보내기도 같은 조회를 거치므로 같은 422, 돈은 안 움직인다."""
+    user_id, headers = await factory.user()
+    account = await factory.account(user_id, 100_000)
+    for bad in ("철수", "12345", "110--123-0001", "abc-123-4567", "1" * 21):
+        r = await client.post("/v1/interbank/inquiry", json={"to_bank": "902", "to_account": bad}, headers=headers)
+        assert r.status_code == 422 and r.json()["error"]["code"] == "INVALID_ACCOUNT_NUMBER", bad
+    r = await client.post("/v1/interbank/transfers", json=body(account, to_account="철수"), headers=idem(headers))
+    assert r.status_code == 422 and r.json()["error"]["code"] == "INVALID_ACCOUNT_NUMBER"
+    assert fake_hub.posts == [] and fake_hub.inquiries == [] and await factory.balance(account) == 100_000
+    r = await client.post("/v1/interbank/inquiry", json={"to_bank": "902", "to_account": "110 123 0001"}, headers=headers)
+    assert r.status_code == 200
 
 
 async def test_completed_moves_money_out_once(client, factory, fake_hub):

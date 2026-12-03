@@ -30,6 +30,21 @@ def create_pool(dsn: str, *, min_size: int = 1, max_size: int = 5) -> Connection
     return ConnectionPool(dsn, min_size=min_size, max_size=max_size, open=True)
 
 
+# 앱이 뜰 때 이미 있는 테이블에 새 칸을 더한다(schema.sql 의 ALTER 와 같은 것 — compose 의 Postgres 는 빈 볼륨일 때만
+# schema.sql 을 읽으므로, 볼륨이 남은 채로 새 코드를 띄우면 칸이 없어 끝난 요청 저장이 실패한다). 몇 번 돌려도 같다.
+SCHEMA_UPDATES = (
+    "ALTER TABLE IF EXISTS completed_requests ADD COLUMN IF NOT EXISTS params_hash TEXT",
+    "ALTER TABLE IF EXISTS completed_requests ADD COLUMN IF NOT EXISTS proposed_params_hash TEXT",
+    "ALTER TABLE IF EXISTS completed_requests ADD COLUMN IF NOT EXISTS labels JSONB",  # 6단계
+)
+
+
+def apply_schema_updates(pool: ConnectionPool) -> None:
+    with pool.connection() as conn:
+        for statement in SCHEMA_UPDATES:
+            conn.execute(statement)
+
+
 @contextlib.contextmanager
 def request_transaction(pool: ConnectionPool):
     """요청(에이전트 한 턴) 전체를 감싸는 트랜잭션 경계. 성공 시 자동 commit, 예외 시 자동

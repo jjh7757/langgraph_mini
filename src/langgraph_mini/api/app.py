@@ -63,7 +63,7 @@ from ..card.domain import (
     ReissueRequestNotModifiableError,
 )
 from ..card.repository_sql import SqlCardRepository
-from ..db.postgres import create_pool, request_transaction
+from ..db.postgres import apply_schema_updates, create_pool, request_transaction
 from ..orchestration.completed_repository_sql import SqlCompletedRequestRepository
 from ..orchestration.domain import (
     ActionNotRegisteredError,
@@ -97,6 +97,7 @@ async def lifespan(app: FastAPI):
     load_dotenv(PROJECT_ROOT / ".env")
 
     pool = create_pool(os.environ["DATABASE_URL"], min_size=1, max_size=5)
+    apply_schema_updates(pool)  # 볼륨이 남은 DB 에도 새 칸(6단계 labels)을
     redis_client = redis.Redis.from_url(os.environ["REDIS_URL"], decode_responses=True)
 
     bank_base_url = bank_base_url_from_env()
@@ -300,6 +301,13 @@ def _run_action(action: str, params: dict):
         action, params, requester_id=DEMO_OWNER_ID, thread_id=f"rest-{request_id}", request_id=request_id
     )
     result = orchestration.approve(pending.request_id)
+    if result.pending and result.value is None:
+        # 6단계: 은행의 답을 못 받아 결과를 모름(OutcomeUnknownError) — 실패가 아니다. 화면에는 "확인 중"으로 알린다
+        # (같은 요청 번호라 은행은 한 번만 처리한다). 화면 요청에는 후속 메시지를 보여 줄 대화가 없어 새로고침으로 확인.
+        raise HTTPException(
+            status_code=503,
+            detail="은행의 답을 받지 못해 결과를 아직 모릅니다. 잠시 뒤 잔액 · 상태를 다시 확인해 주세요(두 번 처리되지 않습니다).",
+        )
     if result.pending:  # 처리 중(다른 은행 이체) — 실패가 아니다. 지금 아는 내용을 돌려준다
         return result.value
     if not result.success:

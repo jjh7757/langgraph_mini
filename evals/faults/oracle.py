@@ -67,7 +67,28 @@ _RESULT_STATUS = {"SUCCEEDED": COMPLETED, "PENDING": PENDING, "FAILED": FAILED}
 
 
 def parse_recovery_text(text: str) -> dict:
-    """graph._recovery_summary 의 문구(ActionResult repr) → {status, amount, value_status}."""
+    """graph._recovery_summary 의 문구 → {status, amount, value_status}. 6단계부터 영수증과 같은 문장
+    ("… — 계좌 이체 · A → B · 32,000원 · 완료", orchestration/sentences.recovery_line). 5단계까지의 ActionResult repr 도 읽는다."""
+    if "ResultStatus." in text:
+        return _parse_recovery_repr(text)
+    body = text.strip()
+    if "· 처리 중(완료 아님" in body:
+        status = PENDING
+    elif re.search(r"· 실패(?: — 사유|$)", body) or "· 취소(실행하지 않음)" in body:
+        status = FAILED
+    elif re.search(r"· 완료$", body):
+        status = COMPLETED
+    else:
+        status = None
+    amount = None
+    if status == COMPLETED:
+        m = re.search(r"합계 ([\d,]+)원", body) or re.search(r"(?<![\w-])(\d[\d,]*)원", body)
+        amount = int(m.group(1).replace(",", "")) if m else None
+    return {"status": status, "amount": amount, "value_status": None}
+
+
+def _parse_recovery_repr(text: str) -> dict:
+    """5단계까지의 복구 안내(ActionResult repr) — 예전 결과 파일을 다시 읽을 때."""
     m = re.search(r"status=<ResultStatus\.(\w+)", text)
     status = _RESULT_STATUS.get(m.group(1)) if m else None
     amount = None
@@ -82,7 +103,9 @@ def parse_recovery_text(text: str) -> dict:
 
 
 def parse_followup_text(text: str) -> dict:
-    m = re.search(r"보낸 ([\d,]+)원", text)
+    """후속 메시지 → {status, amount}. 다른 은행 이체("…께 보낸 50,000원 이체가 …") · 6단계 공통 경로("앞서 처리 중이던
+    요청(계좌 이체 · … · 38,000원)이 …" — orchestration/sentences.followup_line) 둘 다."""
+    m = re.search(r"보낸 ([\d,]+)원", text) or re.search(r"(?<![\w-])(\d[\d,]*)원", text)
     amount = int(m.group(1).replace(",", "")) if m else None
     if "완료되었습니다" in text:
         return {"status": COMPLETED, "amount": amount, "value_status": "완료"}

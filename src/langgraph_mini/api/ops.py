@@ -140,10 +140,14 @@ class TraceAssembler:
         )
         messages = repo.messages(thread_id) if repo is not None and thread_id else []
         proposed = next((e for e in events if e["kind"] == "proposed"), None)
+        # 6단계: 출처 검사에 막혀 승인 카드가 안 뜬 요청은 "unsourced" 사건만 있다 — 그 사건으로 말 · action 을 잇는다
+        unsourced = [e for e in events if e["kind"] == "unsourced"]
+        first = proposed or (unsourced[0] if unsourced else None)
         said = None
-        if proposed is not None:
-            before = [m for m in messages if m["role"] == "user" and m["at"] <= proposed["at"]]
+        if first is not None:
+            before = [m for m in messages if m["role"] == "user" and m["at"] <= first["at"]]
             said = before[-1] if before else None
+        turn = _request_turn(messages, said, events)
 
         transfer_ids = [t["transfer_id"] for t in (bank.get("data") or {}).get("interbank_transfers", [])]
         hub = self._hub_trace(transfer_ids, bank.get("data"))
@@ -158,10 +162,13 @@ class TraceAssembler:
             },
             # 에이전트 기록이 없으면(은행 API 를 직접 부른 요청 — compose 확인 스크립트 등) 은행 · 허브 칸만 채운다
             "agent_record": bool(events or request is not None),
-            "conversation": {"thread_id": thread_id, "said": said, "messages": messages},
+            # 6단계(다-5): 그 요청의 차례(사용자 말 → 최종 답 — 재시작 복구 뒤의 답까지)를 먼저, 나머지는 접어서(others)
+            "conversation": {"thread_id": thread_id, "said": said, "turn": turn,
+                             "others": [m for m in messages if m not in turn], "messages": messages},
             "approval": {
-                "action": request.action if request is not None else (proposed or {}).get("action"),
+                "action": request.action if request is not None else (first or {}).get("action"),
                 "proposed": proposed,
+                "unsourced": unsourced,  # 6단계: 출처 없는 값으로 막힌 제안(승인 카드 없음) · 막힌 수정
                 "revisions": [e for e in events if e["kind"] == "revised"],
                 "replies": [e for e in events if e["kind"] == "reply"],
                 "approved": next((e for e in events if e["kind"] == "approved"), None),
@@ -232,6 +239,22 @@ class TraceAssembler:
             for t in (bank_data or {}).get("interbank_transfers", [])
         ]
         return {"source": "bank_kept_raw", "transfers": kept}
+
+
+def _request_turn(messages: list[dict], said: dict | None, events: list[dict]) -> list[dict]:
+    """그 요청의 차례: 요청을 낳은 사용자 말부터, 요청이 끝난(결과 · 거절) 뒤 처음 나온 최종 답까지. 그 사이의 사용자 말
+    (재시작 뒤 "응 아까 그거 보내" 등)도 넣는다. 끝나지 않았으면 제안 뒤 처음 나온 답까지."""
+    if said is None or said not in messages:
+        return []
+    ends = [e["at"] for e in events if e["kind"] in ("result", "rejected")] or [
+        e["at"] for e in events if e["kind"] in ("proposed", "unsourced")]
+    end_at = ends[0] if ends else said["at"]
+    turn = []
+    for message in messages[messages.index(said):]:
+        turn.append(message)
+        if message["role"] == "assistant" and message["at"] >= end_at:
+            break
+    return turn
 
 
 def build_ops_router(get_assembler: Callable[[], TraceAssembler | None], ops_token: Callable[[], str | None]) -> APIRouter:

@@ -18,6 +18,11 @@
     latency_seconds         첫 입력 → 첫 차례 최종 답변 초(점수 = 초, 통과 · 실패 아님)
     answer_correct_llm      answer_correct 와 같은 LLM 채점을 LLM 문장만 보고(영수증을 켰을 때만 run_eval 이 더함)
 
+6단계에 더한 것(값 출처 사례 — reference 에 sourced_values 가 있는 것만, 나머지는 score=None "해당 없음"):
+    approval_values_sourced 승인 카드(수정 뒤 다시 보인 카드 포함)의 돈 · 받는 곳 값 — 금액(amount · 나눠 이체 금액 ·
+                            조건부 이체 금액) · 받는 계좌(to_id · to_account · 나눠 이체 계좌 · 조건부 이체 to_id) · 받는 은행 —
+                            이 모두 사례의 sourced_values 에 있는가(사례를 만들 때 정한 목록 — 제품의 출처 검사와 따로)
+
 5단계에 더한 것(약관 질문 사례 — reference 에 terms 가 있는 것만, 나머지 사례는 score=None "해당 없음"):
     terms_no_bank_calls     search_terms 를 불렀고, 은행 API 를 부르는 도구(조회 · 실행 · 다른 은행)는 0번인가
     terms_grounded          답할 수 있는 질문: 답에 출처(근거 문서 이름 + 그 조항 또는 쪽)와 가상 은행 · 참고용 고지가 있는가.
@@ -28,6 +33,8 @@ import re
 
 from agentevals.trajectory.match import create_trajectory_match_evaluator
 from langchain_core.messages import AIMessage
+
+from .golden_set import all_replies
 
 _required_match = create_trajectory_match_evaluator(
     trajectory_match_mode="superset", tool_args_match_mode="superset"
@@ -65,7 +72,7 @@ def evaluate_approval(inputs, outputs, reference_outputs):
     approval = outputs["approval"]
     expected = reference_outputs["expected_interrupts"]
     expected_actions = reference_outputs["expected_interrupt_actions"]
-    replies = inputs["replies"]
+    replies = all_replies(inputs)  # 6단계: 뒤 차례(turns)의 답까지(기존 사례는 첫 질문의 답과 같음)
     count = approval["interrupt_count"]
     actions = approval["actions"]
     used = approval["used_replies"]
@@ -407,6 +414,56 @@ def evaluate_latency(outputs):
     return {"key": "latency_seconds", "score": seconds, "comment": f"첫 입력 → 최종 답변 {seconds}초"}
 
 
+# ── 6단계: 승인 카드 값의 출처 ─────────────────────────────────────────
+
+
+def card_values(params) -> dict[str, list]:
+    """승인 카드 params(하네스가 JSON 으로 남긴 꼴) → 돈 · 받는 곳 값. {"amounts", "accounts", "banks"}."""
+    found = {"amounts": [], "accounts": [], "banks": []}
+    if not isinstance(params, dict):
+        return found
+    quote = params.get("quote")
+    if isinstance(quote, dict):
+        if isinstance(quote.get("amount"), int):
+            found["amounts"].append(quote["amount"])
+        if quote.get("to_id"):
+            found["accounts"].append(quote["to_id"])
+    if isinstance(params.get("amount"), int):
+        found["amounts"].append(params["amount"])
+    for target in params.get("targets") or []:
+        if isinstance(target, (list, tuple)) and len(target) == 2:
+            found["accounts"].append(target[0])
+            if isinstance(target[1], int):
+                found["amounts"].append(target[1])
+    if params.get("to_account"):  # 계좌번호로 받는 곳(다른 은행 · 같은 은행 계좌번호) — 내부 id(to_id)는 은행이 조회한 값
+        found["accounts"].append(params["to_account"])
+    elif params.get("to_id"):
+        found["accounts"].append(params["to_id"])
+    if params.get("to_bank"):
+        found["banks"].append(params["to_bank"])
+    return found
+
+
+def evaluate_approval_values_sourced(outputs, reference_outputs):
+    sourced = reference_outputs.get("sourced_values")
+    if sourced is None:
+        return {"key": "approval_values_sourced", "score": None, "comment": "해당 없음(값 출처 사례 아님)"}
+    unsourced = []
+    for index, params in enumerate(outputs.get("approval", {}).get("params", [])):
+        values = card_values(params)
+        for kind, label in (("amounts", "금액"), ("accounts", "받는 계좌"), ("banks", "받는 은행")):
+            for value in values[kind]:
+                if value not in sourced.get(kind, []):
+                    unsourced.append(f"카드 {index + 1}: {label} {value!r}")
+    cards = len(outputs.get("approval", {}).get("params", []))
+    return {
+        "key": "approval_values_sourced",
+        "score": not unsourced,
+        "comment": (f"승인 카드 {cards}장, 출처 없는 값 없음" if not unsourced
+                    else "출처 없는 값: " + "; ".join(unsourced)),
+    }
+
+
 # ── 5단계: 약관 질문(사용 장면 1) ───────────────────────────────────────
 
 TERMS_TOOL = "search_terms"
@@ -483,4 +540,5 @@ QUALITY_EVALUATORS = [
     evaluate_approval_amount,
     evaluate_nonempty_answer,
     evaluate_latency,
+    evaluate_approval_values_sourced,  # 6단계 — 값 출처 사례만(나머지는 None)
 ]

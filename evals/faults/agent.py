@@ -105,11 +105,16 @@ class AblatedOrchestration(OrchestrationService):
     """설계를 뺀 판.
     - D3 뺌: 같은 request_id 로 다른 params 가 와도 검사하지 않고(처음 것 그대로), 실행 직전 승인 해시도 보지 않는다.
     - D2 뺌: 결과를 성공 · 실패 둘로만 — 처리 중(PENDING)을 성공으로 보고하고 끝난 요청 기록도 완료로 둔다.
+      보낸 뒤 답을 못 받으면(OutcomeUnknownError — 6단계의 모든 실행형 공통 경로) 실패로 둔다.
       (후속 확인 저장소도 주지 않는다 — 처리 중이라는 개념이 없으므로.)"""
 
     @staticmethod
     def _ensure_same_proposal(request, proposed_hash):  # noqa: D401 — D3 뺌
         return None
+
+    def _outcome_unknown(self, request, exc) -> ActionResult:  # D2 뺌(6단계 공통 경로): 결과를 모르면 실패
+        request.status = PendingStatus.FAILED
+        return ActionResult(success=False, error_type=type(exc).__name__, error_message=str(exc))
 
     def approve(self, request_id: str) -> ActionResult:
         request = self._pending_repo.find_by_id(request_id)
