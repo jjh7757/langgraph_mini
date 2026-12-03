@@ -49,6 +49,10 @@ langgraph_mini `src/langgraph_mini/agent/demo_data.py` 와 같은 id · 이름 �
 | demo-user-2 | 김철수 | demo-acc-3 | 김철수 | 300,000 | |
 | demo-user-3 | 이영희 | demo-acc-4 | 이영희 | 1,200,000 | |
 
+계좌번호(3단계 — 허브 · 다른 은행이 쓰는 식별자, `accounts.account_number` UNIQUE): demo-acc-1 `901-0001-01`,
+demo-acc-2 `901-0001-02`, demo-acc-3 `901-0002-01`, demo-acc-4 `901-0003-01`, (S3 의 demo-acc-5 `901-0001-03`).
+그 밖(가입 · 시험이 만든 계좌)은 DB 시퀀스로 `901-9xxxxxxx`. 다른 은행에서 이 은행으로 보낼 때 받는 계좌는 이 번호다.
+
 ## API (모두 `/v1` 아래, 🔒 = `Authorization: Bearer <JWT>`, 🔑 = `Idempotency-Key` 헤더 필수)
 
 | 묶음 | 메서드 | 경로 | | 설명 |
@@ -76,6 +80,12 @@ langgraph_mini `src/langgraph_mini/agent/demo_data.py` 와 같은 id · 이름 �
 | | POST | `/bills/{id}/pay` | 🔒🔑 | 단건 납부 `{account_id}` |
 | | POST | `/bills/pay-all` | 🔒🔑 | 일괄 납부 `{account_id, bill_ids?}`(생략하면 내 미납 전부) |
 | | GET | `/bills/{id}` | 🔒 | 청구서 한 건(없음 404 · 남의 것 403) *(2단계: 에이전트 승인 전 소유권 확인용으로 더함)* |
+| interbank *(3단계)* | POST | `/interbank/inquiry` | 🔒 | 다른 은행 받는 사람 이름 `{to_bank, to_account}` → `{holder_name}`(허브 3.2). 자기 은행 코드면 400 `SAME_BANK` |
+| | POST | `/interbank/transfers` | 🔒🔑 | 다른 은행으로 보내기 `{from_account_id, to_bank, to_account, amount, expected_holder_name, memo?}` → 지금 상태(200 `COMPLETED` · 200 `FAILED`(되돌림 완료) · 202 `PENDING`) |
+| | GET | `/interbank/transfers/{transfer_id}` | 🔒 | 다른 은행 이체 한 건(본인 것만, 남의 것 403) |
+
+허브가 부르는 API(사용자 JWT 아님, 허브 서명 — SPEC 4절): `POST /interbank/inquiry`, `POST /interbank/receive`,
+`GET /interbank/receive/{transfer_id}` (`/v1` 밖, base_url = `http://<이 서버>/interbank`). 아래 "허브에 연결하기".
 
 응답 규칙(AvengersBank 와 같음):
 
@@ -103,6 +113,12 @@ langgraph_mini `src/langgraph_mini/agent/demo_data.py` 와 같은 id · 이름 �
 | `IDEMPOTENCY_KEY_REQUIRED` · `IDEMPOTENCY_KEY_INVALID` | 400 | 키 없음 · 255자 초과 |
 | `IDEMPOTENCY_KEY_REUSED` | 409 | 같은 키 + 다른 요청 |
 | `VALIDATION_ERROR` | 422 | 형식 |
+| `SAME_BANK` | 400 | 다른 은행 이체 · 조회인데 받는 은행이 이 은행 |
+| `RECIPIENT_NOT_FOUND` / `BANK_NOT_FOUND` / `RECIPIENT_INACTIVE` | 404 / 404 / 400 | 허브 수취 조회: 받는 계좌 없음 · 없는 은행 코드 · 해지 · 정지 계좌 |
+| `HOLDER_CHANGED` | 409 | 보내기 직전 다시 조회한 예금주가 `expected_holder_name`(승인 카드의 이름)과 다름 — 돈 안 움직임 |
+| `HUB_UNAVAILABLE` · `RECEIVER_UNAVAILABLE` · `HUB_REJECTED` | 502 | 허브 연결 실패 · 응답 서명 틀림 · 받는 은행 무응답(수취 조회) · 허브가 요청을 거절 |
+| `INTERBANK_NOT_CONFIGURED` | 503 | 허브 연결 설정(아래 "허브에 연결하기")이 없음 |
+| `INTERBANK_TRANSFER_NOT_FOUND` / `INTERBANK_TRANSFER_FORBIDDEN` | 404 / 403 | 다른 은행 이체 조회 |
 
 ### 시험 전용 엔드포인트(기본 꺼짐)
 
@@ -113,6 +129,12 @@ langgraph_mini `src/langgraph_mini/agent/demo_data.py` 와 같은 id · 이름 �
 |---|---|---|
 | POST | `/v1/_test/reset` `{"scenario": "S0".."S6"}` | 모든 테이블을 비우고 시드 + 평가 시나리오(`seed.py` 의 `SCENARIOS` — `evals/harness.py` 의 S0~S6 와 같은 상태) |
 | GET | `/v1/_test/snapshot?bills_owner_id=demo-user` | `evals/harness.py` 의 `snapshot()` 과 같은 모양(모든 계좌 잔액 · 카드 상태 · 청구서 상태 · 카드별 재발급 신청). 상태는 한국어 도메인 값 |
+| POST | `/v1/_test/interbank/worker` `{"enabled": bool}` | 다른 은행 이체 확인 작업 멈춤 · 다시 켬(3단계 — "처리 중"을 붙잡아 둘 때) |
+| POST | `/v1/_test/interbank/run-once` | 확인 작업 한 바퀴를 지금 바로 |
+| GET | `/v1/_test/interbank/ledger` | 돈의 합 확인용: 사용자 계좌 합 · 중간 계정 · 보낸 이체(상태별) · 받은 입금 |
+
+`BANK_TEST_CRASH_AFTER_DEBIT=1`(시험 엔드포인트가 켜져 있을 때만 들음): 다른 은행 이체에서 출금을 커밋한 직후, 허브를
+부르기 전에 프로세스를 끝낸다(장애 흉내 — 재시작한 확인 작업이 같은 transfer_id 로 마무리하는지 보는 시험용).
 
 ## 은행 백엔드로 실행하기(2단계 — 에이전트를 이 서버에 연결)
 
@@ -174,6 +196,8 @@ BANK_TEST_SERVER=1 uv run --group eval pytest -q tests/test_evals_harness_bank.p
 | `REISSUE_REQUEST_NOT_FOUND` · `REISSUE_REQUEST_ALREADY_EXISTS` · `REISSUE_REQUEST_NOT_MODIFIABLE` | `ReissueRequestNotFoundError` · `ReissueRequestAlreadyExistsError` · `ReissueRequestNotModifiableError` |
 | `BILL_NOT_FOUND` · `BILL_ALREADY_PAID` | `BillNotFoundError` · `BillAlreadyPaidError` |
 | `IDEMPOTENCY_KEY_REUSED` | `IdempotencyConflictError` |
+| `SAME_BANK` · `RECIPIENT_NOT_FOUND` · `HOLDER_CHANGED` *(3단계)* | `InterbankSameBankError` · `RecipientNotFoundError` · `RecipientHolderChangedError` |
+| `INTERBANK_TRANSFER_FORBIDDEN` *(3단계)* | `NotOwnerError` |
 | `VALIDATION_ERROR`(422 — 금액 0 이하 · 별명 길이) | `ValueError`(원본 도메인과 같음) |
 | 그 밖(`PER_TRANSFER_LIMIT_EXCEEDED` · `DAILY_LIMIT_EXCEEDED` · 401 · 5xx · 연결 실패 `BANK_UNAVAILABLE` 등) | `BankApiError(code, message)` |
 
@@ -210,6 +234,8 @@ BANK_TEST_SERVER=1 uv run --group eval pytest -q tests/test_evals_harness_bank.p
 | `get_reissue_request` | `GET /reissue-requests/{id}` | 지시서 목록에 없어 더함 |
 | `get_reissue_requests_by_card` | `GET /cards/{id}/reissue-requests` | |
 | `get_my_unpaid_bills` | `GET /bills?status=unpaid` | |
+| `inquire_recipient` *(3단계)* | `POST /interbank/inquiry` | 조회형(승인 없음). 받는 사람 이름 |
+| `transfer_to_other_bank` *(3단계)* | `POST /interbank/transfers` (`expected_holder_name` = holder_name) | 실행형. 승인 카드에 은행 · 계좌 · 이름 · 금액. 202 `PENDING` → 결과 "처리 중"(D2) + 후속 확인 거리, 200 `FAILED` → `InterbankTransferFailedError` |
 
 ## 돈이 틀리지 않게 — 멱등 · 잠금 설계
 
@@ -260,6 +286,130 @@ C · D 가(교착 → 500) 실패하는 것을 봤다.
 
 ## 3단계(다른 은행 이체)를 위해 열어 둔 것
 
-`transfers` 에 `kind`(`INTERNAL` / `INTERBANK`), `status`(`COMPLETED` / `SENT` · `PENDING` · `FAILED`),
-`to_bank_code`(기본 901), `to_account_number`(다른 은행 계좌), `to_account_id` NULL 허용(은행 안 이체만 CHECK 로 필수)을
-두었다. 지금은 `INTERNAL` + `COMPLETED` 만 쓴다. 1일 한도 합계는 `FAILED` 를 뺀 상태를 센다.
+1단계에서 `transfers` 에 `kind`(`INTERNAL` / `INTERBANK`) · `to_bank_code` · `to_account_number` 를 열어 두었지만,
+3단계는 허브 transfer_id(UUID) · 허브 상태(SENDING · PENDING …) · 재전송 횟수 · 예금주 등 칸이 달라 **따로 표**
+`interbank_transfers` 를 두었다(아래). `transfers` 는 지금도 `INTERNAL` + `COMPLETED` 만 쓴다. 1일 한도 합계는
+두 표를 더한다(다른 은행 이체는 `FAILED`(되돌림)만 뺀다).
+
+## 허브에 연결하기(3단계 — ClearingHub 참가 은행)
+
+은행 A 는 은행 간 중계 허브(ClearingHub, `C:\Users\jjh7757\dev\clearing-hub`, 규격 `docs/SPEC.md`)에 참가 은행으로
+붙는다. **보내는 쪽**(사용자 API `/v1/interbank/*` → 허브 3.2 · 3.3 · 3.4)과 **받는 쪽**(허브가 부르는 `/interbank/*`,
+SPEC 4절)을 모두 한다. 허브는 은행 서비스 안에서만 부른다 — LLM 에이전트의 도구로 주지 않는다(SPEC 6절).
+
+### 1) 로컬 허브 띄우기(devserver — 허브 + 가짜 은행 SimBank 902)
+
+운영 허브에는 붙지 않는다. clearing-hub 의 devserver 를 **임시 폴더에서** 띄운다(`.env.dev` · `dev_hub.db` 가 현재 폴더에
+생긴다). 8000 포트는 다른 프로젝트가 쓰므로 바꿔 띄운다.
+
+```bash
+mkdir -p /tmp/hub-dev && cd /tmp/hub-dev
+# BANK_CODE_START=901: 셀프 등록 때 901 부터 배정(902 는 SimBank). 시연용으로 재확인 · 지연을 짧게.
+BANK_CODE_START=901 RETRY_INTERVAL_SECONDS=5 SIM_DELAY_SECONDS=8 SIM_UI_PASSWORD=demo \
+  uv run --project C:/Users/jjh7757/dev/clearing-hub python -m clearing_hub.devserver --hub-port 8010 --sim-port 8110
+```
+
+콘솔에 초대 문구(초대 코드 `inv_…` · 허브 공개키 · 지문)와 관리자 토큰이 나온다(`.env.dev` 의 `ADMIN_TOKEN`).
+SimBank 계좌 끝자리: `0001` 정상, `0002` 계좌 없음, `0003` 지연(허브 타임아웃 → 처리 중), `0004` 5xx 두 번 뒤 성공,
+`0005` 입금 후 응답 없음. 예금주는 `110-123-0001` 등 모두 `김철수`(고객 `홍길동`은 `110-789-0001`).
+
+### 2) 키 만들기 → 은행 띄우기 → 셀프 등록(SPEC 3.5)
+
+```bash
+cd bank
+uv run python -m bank_server.hub_register --gen-key        # BANK_SIGNING_KEY=… 한 줄 (개인키 — 커밋 금지)
+```
+
+`bank/.env` 에 넣는다(값은 예시 자리):
+
+```
+BANK_SIGNING_KEY=<위에서 만든 개인키>
+BANK_HUB_PUBLIC_KEY=<초대 문구의 허브 공개키>       # 지문을 초대 문구와 맞춰 본 것
+BANK_HUB_URL=http://127.0.0.1:8010
+BANK_INTERBANK_WORKER_INTERVAL_SECONDS=3          # 확인 작업 간격(기본 30초, 시연 1~3초)
+```
+
+은행을 띄운 상태에서 등록한다(허브가 등록 직후 `/interbank/inquiry` 로 ping 한다):
+
+```bash
+uv run alembic upgrade head && uv run python -m bank_server.seed
+BANK_ENABLE_TEST_ENDPOINTS=1 uv run uvicorn bank_server.main:app --port 8001     # 다른 창
+uv run python -m bank_server.hub_register --invite inv_… --base-url http://127.0.0.1:8001/interbank \
+  --hub-url http://127.0.0.1:8010 --hub-fingerprint <초대 문구의 지문>
+```
+
+출력의 `ping` 이 `"ok": true` 면 허브 → 은행 서명 검증 · 응답 서명이 맞은 것이다. 출력한 줄 중 **`BANK_BANK_CODE` 와
+`BANK_HUB_API_KEY`** 를 `bank/.env` 에 더하고(api_key 는 이 응답에만 있다) 은행을 다시 띄운다. 스크립트는 응답의
+`hub_public_key` 로 지문을 직접 계산해 `--hub-fingerprint` 와 맞춰 보고, 응답 서명도 그 키로 검증한다(틀리면 종료 코드 2).
+
+예치금(순채무한도 기본 10억이라 없어도 보낼 수 있지만, 시연은 넣어 둔다 — 정산 · 대사는 이번 범위 밖):
+
+```bash
+curl -X POST http://127.0.0.1:8010/admin/reserve/901/deposit -H "X-Admin-Token: <관리자 토큰>" \
+  -H "Content-Type: application/json" -d '{"amount": 100000000, "memo": "시연 예치금"}'
+```
+
+설정 값(접두어 `BANK_`): `HUB_URL` · `HUB_API_KEY` · `SIGNING_KEY` · `HUB_PUBLIC_KEY`(넷 중 하나라도 없으면 다른 은행
+기능은 503) · `BANK_CODE`(허브가 배정한 코드, 기본 901) · `HUB_TIMEOUT_SECONDS`(10) · `HUB_POST_RETRIES`(2, 5xx ·
+연결 오류면 같은 transfer_id 로 바로 다시) · `INTERBANK_WORKER_ENABLED`(true) · `INTERBANK_WORKER_INTERVAL_SECONDS`(30) ·
+`INTERBANK_SENDING_GRACE_SECONDS`(15) · `INTERBANK_REVIEW_AFTER_SECONDS`(1800) · `INTERBANK_SLOW_INTERVAL_SECONDS`(600).
+
+### 3) 장면 3 · 4 를 에이전트 CLI 로(Gemini — GOOGLE_API_KEY 필요)
+
+```bash
+# 루트에서. 승인 대기 · 끝난 요청 · 후속 메시지 거리는 data/bank/*.json
+LANGGRAPH_MINI_BACKEND=bank BANK_BASE_URL=http://127.0.0.1:8001 uv run langgraph-mini
+```
+
+- 장면 3: `나> 철수한테 902은행 110-123-0001로 5만 원 보내 줘` → 에이전트가 `inquire_recipient` 로 이름(김철수)을 받아
+  `transfer_to_other_bank` 를 부르고, 승인 카드(`다른 은행 이체 — 902은행 110-123-0001 받는 사람 김철수, 50,000원 …`)
+  → `응` → 완료 안내. (SimBank 예금주는 모두 김철수라 "영희한테 …" 라고 하면 이름이 달라 규칙 7 대로 먼저 되묻는다.)
+- 장면 4: `나> 철수한테 902은행 110-123-0003으로 3만 원 보내 줘` → 승인 → "처리 중"(완료라고 하지 않음). 허브가
+  SimBank 를 다시 확인해 완료되면(위 설정으로 수십 초 안), 다음 입력을 받기 전에 `봇> [후속 안내] 앞서 처리 중이던
+  902은행 110-123-0003 김철수님께 보낸 30,000원 이체가 완료되었습니다.` 가 한 번 출력되고 대화 기록에도 붙는다
+  (아무 말이나 입력하거나 빈 줄로 엔터).
+- 웹(`api/app.py`, 은행 백엔드)은 `GET /api/threads/{thread_id}/followups` 를 채팅 화면이 4초마다 불러 붙인다(같은 것은 한 번만).
+
+받는 쪽 확인: SimBank 화면 API 로 902 → 901 보내기(`SIM_UI_PASSWORD` 를 준 경우)
+
+```bash
+curl -X POST http://127.0.0.1:8110/sim/api/transfers -H "X-Sim-Password: demo" -H "Content-Type: application/json" \
+  -d '{"from_account": "110-123-0001", "to_bank": "901", "to_account": "901-0001-02", "amount": 20000}'
+```
+
+### 상태 표(보내는 쪽 `interbank_transfers.status`)
+
+| 상태 | 뜻 | 돈 | 넘어가는 조건 |
+|---|---|---|---|
+| `SENDING`(보내는 중) | 출금을 커밋함. 허브에 보냈는지 아직 모름(보내기 직전 · 보내는 중 · 그 사이 죽음) | 사용자 → 중간 계정 | 허브 POST 응답에 따라 아래로. 같은 키 재요청 · 확인 작업(시작 때 전부, 그 뒤 `SENDING_GRACE` 지난 것)이 **같은 transfer_id 로** 다시 보낸다 |
+| `PENDING`(처리 중) | 허브에 보냈지만 결과를 모름 | 중간 계정에 머묾(되돌리지 않음) | 202 `PENDING` · `status` 없는 4xx · 5xx · 타임아웃 · 연결 오류 · 허브 응답 서명 틀림이면 여기로. 확인 작업이 3.4 로 조회: `COMPLETED`/`FAILED` → 아래로, `404 TRANSFER_NOT_FOUND` → 같은 transfer_id 로 다시 POST, 그 밖(`ACCEPTED` · `DELIVERING` · `PENDING` · `UNKNOWN`)은 그대로. 30분 넘으면 `needs_review`(확인 필요) + 10분 간격 |
+| `COMPLETED`(완료) | 받는 은행 입금 확인 | 중간 계정 차감(돈이 나감) | 허브 200 + 본문 `status: COMPLETED`(3.3 · 3.4). 끝 |
+| `FAILED`(실패) | 받는 은행 · 허브가 거절 | 중간 계정 → 사용자 계좌 되돌림 + 거래 내역 `TRANSFER_IN` | 허브 응답 본문 `status: "FAILED"` **일 때만**(SPEC 3.3). 끝 |
+
+마무리(완료 · 실패)는 이체 행을 잠그고 아직 `SENDING`/`PENDING` 일 때만 바꾼다 — 요청과 확인 작업이 겹쳐도 차감 ·
+되돌림은 한 번이다. 잠금 순서는 언제나 **사용자 계좌 → 중간 계정 → 이체 행**(은행 안 이체와 같은 계좌 잠금을 먼저).
+
+보내기 순서(`POST /v1/interbank/transfers`, SPEC 6절): ① 같은 Idempotency-Key 가 이미 있으면 그 transfer_id 의 **지금 상태**
+(SENDING 이면 같은 id 로 허브에 보낸 뒤) — 새 transfer_id 는 새 키일 때만 ② [트랜잭션 밖] 허브 수취 조회로 예금주를 다시
+확인, `expected_holder_name` 과 다르면 409 `HOLDER_CHANGED` ③ [한 트랜잭션] 계좌 잠금 → 한도 · 잔액 → 출금 · 중간 계정 입금
+· `SENDING` 행(새 소문자 UUID v4) · 거래 내역 · 멱등 키 행 → 커밋 ④ 허브 POST(서명) → 위 표대로 ⑤ 지금 상태로 응답.
+
+받는 쪽(`/interbank/*`, SPEC 4절): 허브 서명(`X-Bank-Code: 000`, 허브 공개키, PATH 는 `/receive` 처럼 base_url 뒤
+부분)을 원본 바이트로 **입금보다 먼저** 검증, 2xx · 4xx 응답(401 포함)에 이 은행 개인키로 응답 서명. 입금은
+`interbank_received.transfer_id` UNIQUE + 입금 기록을 먼저 넣고 계좌를 잠가 잔액 증가 · 거래 내역(`TRANSFER_IN`,
+상대 `902:<계좌>`)을 한 트랜잭션으로. 같은 id 가 다시(동시에) 오면 입금하지 않고 200(4xx 로 답하지 않음), 없는 계좌는
+404 `ACCOUNT_NOT_FOUND`(기록 안 함 → 4.3 도 404).
+
+### 시험
+
+```bash
+cd bank && uv run pytest -q tests/test_interbank_*.py      # 서명 예시 값 · 받는 쪽 · 가짜 허브로 보내기 · 동시성
+# 루트: 실제 로컬 허브 devserver + SimBank + 은행 A uvicorn 을 빈 포트로 띄워 장면 3 · 4 · 장애 · 돈의 합
+BANK_HUB_TEST=1 uv run pytest -q tests/test_bank_hub.py
+```
+
+`BANK_HUB_TEST` 가 없으면 건너뛴다. DB 는 `BANK_HUB_TEST_DATABASE_URL`(기본
+`postgresql+asyncpg://postgres@127.0.0.1:55432/bank_hub_test`, 없으면 만들고 비움). clearing-hub 위치는 `CLEARING_HUB_DIR`
+(기본 langgraph_mini 옆 `clearing-hub`). devserver 는 임시 폴더에서 `RETRY_INTERVAL_SECONDS=1 RECEIVER_TIMEOUT_SECONDS=1
+SIM_DELAY_SECONDS=3 BANK_CODE_START=901` 로 띄우고, 은행 A → 허브 호출은 시험 안의 장애 주입 프록시(허브 5xx · 응답 유실)를
+거친다.
