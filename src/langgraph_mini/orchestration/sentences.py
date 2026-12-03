@@ -180,16 +180,31 @@ def describe(request: PendingRequest) -> str:
     return " · ".join([action_name(request.action), *parts])
 
 
-def build_receipt(request: PendingRequest) -> str | None:
-    """끝난 요청 한 건 → 영수증 한 줄(무엇을 · 어디서 → 어디로 · 얼마 · 상태). 아직 대기(PENDING)면 None."""
+def status_line(request: PendingRequest) -> str | None:
+    """끝난 요청 한 건 → "무엇을 · 어디서 → 어디로 · 얼마 · 상태[ — 사유]". 아직 대기(PENDING)면 None."""
     status = STATUS_TEXT.get(request.status)
     if status is None:
         return None
-    text = f"{RECEIPT_PREFIX} {describe(request)} · {status}"
+    text = f"{describe(request)} · {status}"
     result = request.result
     if request.status is PendingStatus.FAILED and result is not None and result.error_message:
         text += f" — 사유: {result.error_message[:200]}"
     return text
+
+
+def build_receipt(request: PendingRequest) -> str | None:
+    """끝난 요청 한 건 → 영수증 한 줄(무엇을 · 어디서 → 어디로 · 얼마 · 상태). 아직 대기(PENDING)면 None."""
+    line = status_line(request)
+    return None if line is None else f"{RECEIPT_PREFIX} {line}"
+
+
+def recovery_line(request: PendingRequest) -> str:
+    """재시작 복구가 남은 승인을 이어 처리한 뒤의 안내 본문(앞의 "(재시작 후 이어서 처리)"는 graph 가 붙임). 영수증과
+    같은 문장(status_line) — ActionResult repr 같은 내부 값을 찍지 않는다(5단계 사용 장면 5 에서 본 문제)."""
+    line = status_line(request)
+    if line is None:  # 아직 대기(수정 뒤 다시 묻는 중 등) — 상태 없이
+        return f"승인 대기 중인 요청: {describe(request)}"
+    return f"승인 대기 중이던 요청을 이어서 처리했습니다 — {line}"
 
 
 def followup_line(request: PendingRequest, result: ActionResult) -> str:
@@ -199,3 +214,72 @@ def followup_line(request: PendingRequest, result: ActionResult) -> str:
         return f"앞서 처리 중이던 요청({what})이 완료되었습니다."
     reason = (result.error_message or result.error_type or "은행 거절")[:200]
     return f"앞서 처리 중이던 요청({what})이 실패했습니다({reason}). 실행되지 않았습니다."
+
+
+# ── 승인 카드(6단계 다-2) ────────────────────────────────────────────────
+
+
+def _label(request: PendingRequest, value) -> str:
+    """내부 id 대신 사람이 아는 이름(별명 · 카드 이름 · 청구서 이름). 모르면 값 그대로."""
+    labels = getattr(request, "labels", None) or {}
+    return str(labels.get(value, value)) if isinstance(value, str) else str(value)
+
+
+def card_view(request: PendingRequest) -> tuple[str, dict]:
+    """승인 카드 — (사람 말 한 줄, 칸 dict). 무엇을 · 어디서 → 어디로(받는 사람 이름) · 얼마. 내부 액션 이름 · params 사전은
+    넣지 않는다(운영자 화면에만). 칸 dict 의 값은 실행할 값 그대로(id 포함 — 화면이 고를 수 있게)."""
+    p, name = request.params, action_name(request.action)
+    if request.action == "interbank.transfer":
+        fields = {"받는 은행": p["to_bank"], "받는 계좌": p["to_account"], "받는 사람": p["holder_name"],
+                  "금액": p["amount"], "출금 계좌": p["from_id"]}
+        line = (f"{p['to_bank']}은행 {p['to_account']} 받는 사람 {p['holder_name']}, {won(p['amount'])} "
+                f"(출금 계좌 {_label(request, p['from_id'])})")
+    elif request.action == "account.transfer":
+        if p.get("to_account"):
+            to = f"{p['to_account']} 받는 사람 {p.get('holder_name')}"
+            fields = {"출금 계좌": p["from_id"], "받는 계좌": p["to_account"], "받는 사람": p.get("holder_name"),
+                      "금액": p["amount"]}
+        else:
+            to = _label(request, p["to_id"])
+            fields = {"출금 계좌": p["from_id"], "받는 계좌": p["to_id"], "금액": p["amount"]}
+        line = f"{_label(request, p['from_id'])} → {to}, {won(p['amount'])}"
+    elif request.action == "account.confirm_conditional_transfer":
+        quote = p.get("quote")
+        amount, snapshot = _get(quote, "amount"), _get(quote, "balance_snapshot")
+        left = snapshot - amount if isinstance(snapshot, int) and isinstance(amount, int) else None
+        fields = {"출금 계좌": _get(quote, "from_id"), "받는 계좌": _get(quote, "to_id"), "금액": amount, "남길 금액": left}
+        line = (f"{_label(request, _get(quote, 'from_id'))} → {_label(request, _get(quote, 'to_id'))}, {won(amount)}"
+                + (f" (출금 계좌에 {won(left)} 남김)" if left is not None else ""))
+    elif request.action == "account.transfer_split":
+        targets = [(t[0], t[1]) for t in p.get("targets", [])]
+        total = sum(a for _, a in targets if isinstance(a, int))
+        fields = {"출금 계좌": p.get("from_id"), "받는 계좌별 금액": {t: a for t, a in targets}, "합계": total}
+        line = (f"{_label(request, p.get('from_id'))} → "
+                + ", ".join(f"{_label(request, t)} {won(a)}" for t, a in targets) + f" (합계 {won(total)})")
+    elif request.action == "account.rename":
+        fields = {"계좌": p.get("account_id"), "새 별명": p.get("new_nickname")}
+        line = f"{_label(request, p.get('account_id'))} → '{p.get('new_nickname')}'"
+    elif request.action.startswith("card.") and "card_id" in p:
+        fields = {"카드": p["card_id"]}
+        line = _label(request, p["card_id"])
+        address = p.get("delivery_address")
+        if address is not None:
+            fields["배송지"] = _plain(address)
+            line += f", 배송지 {_plain(address)}"
+    elif request.action in ("card.change_delivery_address", "card.cancel_reissue_request"):
+        fields = {"재발급 신청": p.get("request_id")}
+        line = "접수된 재발급 신청"
+        if p.get("new_address") is not None:
+            fields["새 배송지"] = _plain(p["new_address"])
+            line += f", 새 배송지 {_plain(p['new_address'])}"
+    elif request.action == "billing.pay_bill":
+        fields = {"청구서": p.get("bill_id"), "출금 계좌": p.get("account_id")}
+        line = f"{_label(request, p.get('bill_id'))}, {_label(request, p.get('account_id'))} 계좌에서"
+    elif request.action == "billing.pay_bills":
+        bills = list(p.get("bill_ids") or [])
+        fields = {"청구서": bills, "출금 계좌": p.get("account_id")}
+        line = f"{', '.join(_label(request, b) for b in bills) or '청구서 없음'}, {_label(request, p.get('account_id'))} 계좌에서"
+    else:
+        fields = {}
+        line = ""
+    return (f"{name} — {line}" if line else name), fields

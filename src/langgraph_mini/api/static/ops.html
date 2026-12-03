@@ -68,12 +68,20 @@ async function loadTrace(id) {
   $("rid").value = id;
   const a = t.approval, o = t.orchestration, b = t.bank, h = t.hub;
   let html = section("추적 ID", pre(t.trace_keys));
-  html += section("1. 대화의 말", `<div>${esc(t.conversation.said?.text) || "<span class=sub>(기록 없음)</span>"}</div>` +
-    `<div class="sub">thread ${esc(t.conversation.thread_id)} · ${esc(t.conversation.said?.at)}</div>` + pre(t.conversation.messages));
+  // 6단계: 그 요청의 차례(사용자 말 → 최종 답)를 먼저, 같은 대화의 나머지 말은 접어 둔다
+  const c = t.conversation, turn = c.turn || [], others = c.others || [];
+  const talk = (ms) => ms.map((m) => `<div><span class="sub">${esc(m.at)} · ${m.role === "user" ? "사용자" : "답"}</span>` +
+    `<pre>${esc(m.text)}</pre></div>`).join("");
+  html += section("1. 대화의 말", `<div>${esc(c.said?.text) || "<span class=sub>(기록 없음)</span>"}</div>` +
+    `<div class="sub">thread ${esc(c.thread_id)} · ${esc(c.said?.at)}</div>` +
+    "<div class=sub>이 요청의 차례</div>" + (turn.length ? talk(turn) : "<div class=sub>(기록 없음)</div>") +
+    (others.length ? `<details><summary class="sub">같은 대화의 다른 말 ${others.length}개</summary>${talk(others)}</details>` : ""));
   html += section("2. 승인 카드", `<div>${esc(a.action)} · 승인 내용 해시 <span class="mono">${esc(a.params_hash)}</span></div>` +
     `<div class="sub">제안 ${esc(a.proposed?.at)} · 승인 ${esc(a.approved?.at) || "-"} ${a.approved ? (a.approved.hash_matches ? '<span class="ok">해시 일치</span>' : '<span class="bad">해시 다름</span>') : ""}</div>` +
     pre(a.params) + "<div class=sub>답한 말</div>" + pre(a.replies.map((r) => ({at: r.at, text: r.text, decision: r.decision, new_params: r.new_params}))) +
-    (a.revisions.length ? "<div class=sub>수정</div>" + pre(a.revisions) : ""));
+    (a.revisions.length ? "<div class=sub>수정</div>" + pre(a.revisions) : "") +
+    ((a.unsourced || []).length ? "<div class=sub>출처 검사에 막힘(승인 카드 · 수정 없음)</div>" +
+      pre(a.unsourced.map((e) => ({at: e.at, problems: e.problems, params: e.params}))) : ""));
   html += section("3. Orchestration 결과", `<div>${esc(o.status)} · 처음 결과 ${esc(o.first_result?.status)} · 확정 ${esc(o.resolved?.status) || "-"}</div>` +
     pre(o.result) + (o.followups.length ? "<div class=sub>후속 메시지</div>" + pre(o.followups) : ""));
   html += section("4. 은행 A", b.available && b.data ? pre(b.data) : `<div class="sub">${esc(b.reason)}</div>` + (b.detail ? pre(b.detail) : ""));

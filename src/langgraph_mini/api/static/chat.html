@@ -340,7 +340,12 @@
     background: white; border: 1px solid var(--border); border-radius: 14px;
     padding: 14px; font-size: 0.88rem;
   }
-  .confirm-card .q { margin-bottom: 10px; line-height: 1.5; }
+  .confirm-card .q { margin-bottom: 10px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+  /* 6단계: 답의 마크다운(굵게 · 목록 · 줄바꿈)을 그린다 — HTML 은 먼저 이스케이프(renderMarkdown) */
+  .msg.bot.md { white-space: normal; }
+  .msg.bot.md ul, .msg.bot.md ol { margin: 4px 0; padding-left: 20px; }
+  .msg.bot.md p { margin: 0 0 6px; }
+  .msg.bot.md p:last-child { margin-bottom: 0; }
   .confirm-card .opt {
     width: 100%; text-align: left; padding: 11px 14px; margin-top: 6px;
     border: 1px solid var(--border); border-radius: 10px; background: white;
@@ -1039,7 +1044,11 @@
   async function apiGet(path) {
     const res = await fetch(path);
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.detail || "요청을 처리할 수 없습니다");
+    if (!res.ok) {
+      const err = new Error(data.detail || "요청을 처리할 수 없습니다");
+      err.status = res.status;
+      throw err;
+    }
     return data;
   }
   async function apiPost(path, body) {
@@ -1463,7 +1472,8 @@
       externalRecipients = await apiGet("/api/accounts/recipients");
     } catch (err) {
       externalRecipients = [];
-      showToast(err.message);
+      // 6단계: 은행 백엔드는 남의 계좌 목록을 주지 않는다(501, 설계) — 알림 없이 넘기고 받는 사람은 직접 입력·내 다른 계좌만
+      if (err.status !== 501) showToast(err.message);
     }
   }
 
@@ -1753,10 +1763,50 @@
   let threadId = null;
   let chatStarted = false;
 
+  // 6단계: 답의 마크다운을 안전하게 — HTML 을 먼저 이스케이프한 뒤 굵게(**) · 목록(- · * · 1.) · 줄바꿈만 태그로 바꾼다.
+  // 링크 · 이미지 · 표 · 원본 HTML 은 그리지 않는다(글자 그대로).
+  function escapeHtml(text) {
+    return String(text ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+  function inlineMd(escaped) {
+    return escaped.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/__(.+?)__/g, "<strong>$1</strong>");
+  }
+  function renderMarkdown(text) {
+    const lines = escapeHtml(text).split(/\r?\n/);
+    const out = [];
+    let list = null; // "ul" | "ol"
+    let para = [];
+    const flushPara = () => { if (para.length) { out.push(`<p>${para.join("<br>")}</p>`); para = []; } };
+    const closeList = () => { if (list) { out.push(`</${list}>`); list = null; } };
+    for (const raw of lines) {
+      const line = raw.trimEnd();
+      const bullet = line.match(/^\s*[-*•]\s+(.*)$/);
+      const numbered = line.match(/^\s*\d+[.)]\s+(.*)$/);
+      if (bullet || numbered) {
+        flushPara();
+        const kind = bullet ? "ul" : "ol";
+        if (list !== kind) { closeList(); out.push(`<${kind}>`); list = kind; }
+        out.push(`<li>${inlineMd((bullet || numbered)[1])}</li>`);
+      } else if (!line.trim()) {
+        flushPara(); closeList();
+      } else {
+        closeList();
+        para.push(inlineMd(line.replace(/^#{1,6}\s+/, "")));
+      }
+    }
+    flushPara(); closeList();
+    return out.join("");
+  }
+
   function addMessage(text, who) {
     const div = document.createElement("div");
     div.className = "msg " + who;
-    div.textContent = text;
+    if (who === "bot") {
+      div.classList.add("md");
+      div.innerHTML = renderMarkdown(text);
+    } else {
+      div.textContent = text;
+    }
     log.appendChild(div);
     div.scrollIntoView({ behavior: "smooth", block: "end" });
   }
@@ -1764,7 +1814,10 @@
   function addConfirmCard(question) {
     const div = document.createElement("div");
     div.className = "confirm-card";
-    div.innerHTML = `<div class="q">${question}</div>`;
+    const q = document.createElement("div");
+    q.className = "q";
+    q.textContent = question; // 6단계: 사람 말 요약(내부 이름 · 사전 없음), HTML 로 해석하지 않음
+    div.appendChild(q);
     ["승인", "거절", "다시 말할게요"].forEach((label) => {
       const btn = document.createElement("button");
       btn.className = "opt";

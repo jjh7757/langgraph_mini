@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from ..orchestration.domain import ActionResult, PendingRequest, PendingStatus
 from ..orchestration.provenance import Evidence, UnsourcedValueError
+from ..orchestration.sentences import card_view
 from ..orchestration.service import OrchestrationService
 from .context import AgentContext
 
@@ -28,32 +29,22 @@ class ConfirmationDecision(BaseModel):
 
 
 def _summarize(request: PendingRequest, *, note: str | None = None) -> dict:
-    """interrupt()로 사용자에게 보여줄 요약. note는 "이해 못 했다"처럼 재확인 사유를 덧붙일 때."""
+    """interrupt()로 사용자에게 보여줄 승인 카드. note는 "이해 못 했다"처럼 재확인 사유를 덧붙일 때.
+
+    6단계(다-2): 모든 실행형 액션에 사람 말 요약(무엇을 · 어디서 → 어디로(받는 사람 이름) · 얼마)을 —
+    orchestration/sentences.card_view(영수증 · 복구 안내와 같은 문장 모듈). 내부 액션 이름 · params 사전은 message 에
+    넣지 않는다(payload 의 action · params 는 운영자 화면 · 시험용으로 남김)."""
+    line, fields = card_view(request)
     payload = {
         "request_id": request.request_id,
         "action": request.action,
         "params": request.params,
-        "message": f"다음 내용을 진행할까요?\n{request.action}: {request.params}",
+        "card": fields,
+        "message": f"다음 내용을 진행할까요?\n{line}",
     }
-    if request.action == "interbank.transfer":
-        # 다른 은행 이체 승인 카드(D3): 은행 · 계좌 · 받는 사람 이름 · 금액을 사람이 읽는 줄로 먼저 보여 준다.
-        p = request.params
-        payload["card"] = {
-            "받는 은행": p["to_bank"],
-            "받는 계좌": p["to_account"],
-            "받는 사람": p["holder_name"],
-            "금액": p["amount"],
-            "출금 계좌": p["from_id"],
-        }
-        amount = f"{p['amount']:,}" if isinstance(p["amount"], int) else str(p["amount"])
-        payload["message"] = (
-            "다음 내용을 진행할까요?\n"
-            f"다른 은행 이체 — {p['to_bank']}은행 {p['to_account']} 받는 사람 {p['holder_name']}, "
-            f"{amount}원 (출금 계좌 {p['from_id']})\n"
-            f"{request.action}: {request.params}"
-        )
     if note:
         payload["note"] = note
+        payload["message"] += f"\n({note})"
     return payload
 
 
