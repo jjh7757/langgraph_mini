@@ -168,9 +168,10 @@ def bank_server_url(tmp_path_factory):
     base_url = f"http://127.0.0.1:{port}"
     log_path = tmp_path_factory.mktemp("bank_server") / "uvicorn.log"
     log = open(log_path, "wb")
+    # cwd 는 임시 폴더 — bank/.env(사용자 시연 설정)를 읽지 않게. 설정은 위 환경 변수뿐이다.
     process = subprocess.Popen(
         [str(python), "-m", "uvicorn", "bank_server.main:app", "--host", "127.0.0.1", "--port", str(port)],
-        cwd=BANK_DIR,
+        cwd=log_path.parent,
         env=env,
         stdout=log,
         stderr=subprocess.STDOUT,
