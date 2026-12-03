@@ -400,6 +400,23 @@ curl -X POST http://127.0.0.1:8110/sim/api/transfers -H "X-Sim-Password: demo" -
 상대 `902:<계좌>`)을 한 트랜잭션으로. 같은 id 가 다시(동시에) 오면 입금하지 않고 200(4xx 로 답하지 않음), 없는 계좌는
 404 `ACCOUNT_NOT_FOUND`(기록 안 함 → 4.3 도 404).
 
+### 허브 대사(4단계 — SPEC 10.4 · 10.5 · 10.7)
+
+```bash
+uv run python -m bank_server.reconcile --run-id <정산 회차> [--ack] [--json]     # 또는 --latest
+```
+
+허브의 정산 회차 대사 파일(`GET /v1/settlements/{run_id}`, 이 은행 몫만)과 은행 A 장부(`interbank_transfers` 보낸 것 ·
+`interbank_received` 받은 것)를 transfer_id · 금액으로 맞춰 본다. 어긋남: `HUB_ONLY_SENT`(허브에만 있는 보낸 거래 — 다른 id 로
+다시 보낸 것 등) · `NOT_COMPLETED_HERE`(허브는 완료, 은행 A 는 실패 · 처리 중) · `AMOUNT_MISMATCH` · `HUB_ONLY_RECEIVED` ·
+`BANK_ONLY_SENT`(마감 전에 완료했는데 허브의 어느 회차에도 없음) · `BANK_ONLY_RECEIVED`. `--ack` 면 맞을 때 ack, 어긋나면
+dispute(차이 나는 transfer_id). 종료 코드 0 맞음 · 1 어긋남 · 2 허브 응답을 믿을 수 없음(서명 틀림 등).
+
+은행 A 혼자서는 **허브 ↔ 받는 은행** 어긋남(받는 은행이 입금하지 않고 완료라고 답함 — 은행 A 와 허브 기록은 서로 맞다)을
+잡을 수 없다. 그것은 받는 은행 자신의 대사가 잡는다. 정산 회차는 허브 관리자가 만든다(로컬 devserver 는
+`POST /admin/settlements/run {"settle_date": "<오늘>"}` — 지금 마감). 장애 주입 실험(`evals/faults`)이 회차를 만들고 이 대사를
+돌린다.
+
 ### 시험
 
 ```bash
