@@ -342,12 +342,14 @@ def start_hub_stack(
     bank_launcher: list[str] | None = None,
     deposit: int = 100_000_000,
     bank_port: int | None = None,
+    proxy: bool = True,
 ):
     """허브 + SimBank + 은행 A 를 띄우고 HubEnv 를 돌려준다. 빠져나가면 모두 끈다.
 
     hub_env · bank_env: 기본값(DEFAULT_*)에 덮어쓸 환경 변수. bank_launcher: 은행 A 를 띄울 명령의 앞부분
     (기본 `<bank python> -m uvicorn bank_server.main:app`, 뒤에 --host --port 가 붙는다 — 장애 실험의 "설계를 뺀 판"이
-    부품을 바꿔 끼운 은행을 띄울 때 쓴다)."""
+    부품을 바꿔 끼운 은행을 띄울 때 쓴다). proxy=False 면 장애 주입 프록시 없이 은행 → 허브 직접(프록시는 이 프로세스
+    안의 스레드라, 에이전트 스레드가 많은 실험에서는 GIL 을 나눠 써 느려진다 — 프록시 장애를 쓰지 않는 장애 실험용)."""
     import psycopg  # noqa: F401  (DB 준비에 필요 — 없으면 여기서 바로 알게)
 
     work = Path(work)
@@ -406,15 +408,18 @@ def start_hub_stack(
         # 4) 장애 주입 프록시 + 은행 A
         import uvicorn
 
-        proxy = FaultProxy(hub_url, hub_private_key)
-        proxy_server = uvicorn.Server(uvicorn.Config(proxy.app, host=HOST, port=proxy_port, log_level="warning",
-                                                     interface="asgi3", lifespan="off"))
-        proxy_thread = threading.Thread(target=proxy_server.run, daemon=True)
-        proxy_thread.start()
-        wait_until(lambda: proxy_server.started, 10, 0.1, "프록시 시작")
+        fault_proxy = None
+        if proxy:
+            fault_proxy = FaultProxy(hub_url, hub_private_key)
+            proxy_server = uvicorn.Server(uvicorn.Config(fault_proxy.app, host=HOST, port=proxy_port,
+                                                         log_level="warning", interface="asgi3", lifespan="off"))
+            proxy_thread = threading.Thread(target=proxy_server.run, daemon=True)
+            proxy_thread.start()
+            wait_until(lambda: proxy_server.started, 10, 0.1, "프록시 시작")
+        bank_hub_url = f"http://{HOST}:{proxy_port}" if proxy else hub_url
 
         launcher = bank_launcher or [str(bank_python), "-m", "uvicorn", "bank_server.main:app"]
-        full_bank_env = {**base_env, **reg_env, "BANK_HUB_URL": f"http://{HOST}:{proxy_port}",
+        full_bank_env = {**base_env, **reg_env, "BANK_HUB_URL": bank_hub_url,
                          "BANK_ENABLE_TEST_ENDPOINTS": "1", **DEFAULT_BANK_ENV, **(bank_env or {})}
         bank = Proc("bank", [*launcher, "--host", HOST, "--port", str(bank_port)], work, full_bank_env, work)
         procs.append(bank)
@@ -429,9 +434,9 @@ def start_hub_stack(
             hub_url=hub_url, sim_url=f"http://{HOST}:{sim_port}", bank_url=bank_url, bank_proc=bank,
             bank_code=bank_code, api_key=reg_env["BANK_HUB_API_KEY"], signing_key=reg_env["BANK_SIGNING_KEY"],
             hub_public_key=hub_key["public_key"] if "public_key" in hub_key else reg_env.get("BANK_HUB_PUBLIC_KEY"),
-            admin_token=admin_token, proxy=proxy, sim_db=str(sim_db), sim_password=sim_password,
+            admin_token=admin_token, proxy=fault_proxy, sim_db=str(sim_db), sim_password=sim_password,
             bank_dsn=dsn, registered=registered, reg_env=reg_env, bank_env=full_bank_env, bank_python=bank_python,
-            bank_launcher=launcher, work=work, proxy_url=f"http://{HOST}:{proxy_port}", _procs=procs, _tokens={},
+            bank_launcher=launcher, work=work, proxy_url=bank_hub_url, _procs=procs, _tokens={},
         )
     finally:
         for proc in reversed(procs):

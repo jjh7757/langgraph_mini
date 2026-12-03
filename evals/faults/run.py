@@ -312,7 +312,7 @@ def main(argv: list[str] | None = None) -> int:
               "commit": _commit(), "db": db_url.rsplit("/", 1)[1], "hub_env": HUB_ENV, "bank_env": BANK_ENV,
               "faults": []}
     with start_hub_stack(work, db_url, hub_env=HUB_ENV, bank_env=BANK_ENV, bank_launcher=launcher,
-                         deposit=1_000_000_000) as stack:
+                         deposit=1_000_000_000, proxy=False) as stack:
         key_log = KeyLog()
         ctx = Ctx(args.variant, stack, work, key_log)
         if 3 in faults:
