@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "created": "2026-12-03",
+  "rule": "검색된 조각이 gold 의 doc 과 같고, 조각 글자(공백 지움)가 gold quote(공백 지움)를 포함하면 맞힘. answerable=false 는 recall 에서 뺌.",
+  "questions": [
+    {
+      "id": "t01",
+      "question": "적금 중간에 깨면 이자 어떻게 돼?",
+      "answerable": true,
+      "difficulty": "hard",
+      "expected_answer": "중도해지금리가 적용된다. 1개월 미만 연 0.1%, 1~3개월 연 0.15%, 3~6개월 연 0.2%, 6개월 이상은 기본금리 x 차등율 x 경과율(최저 0.2%).",
+      "gold": [
+        {"doc": "hana_savings_installment_product.pdf", "page": 1, "article": null, "quote": "기간 중도해지금리\n1개월 미만 연 0.1%"},
+        {"doc": "hana_savings_installment_product.pdf", "page": 2, "article": null, "quote": "기간 중도해지금리\n1개월 미만 연 0.1%"},
+        {"doc": "hana_installment_deposit_2016.pdf", "page": 1, "article": "제6조", "quote": "계약일 당시 영업점에 게시한 중도해지이율로 셈한 이자를 원금에 더하여 지급한다"}
+      ]
+    },
+    {
+      "id": "t02",
+      "question": "적금 만기 지났는데 바로 안 찾으면 이자 붙어?",
+      "answerable": true,
+      "difficulty": "easy",
+      "expected_answer": "만기 후 금리가 붙는다. 만기 후 1개월 이내는 기본금리의 1/2, 1개월 초과는 1/4.",
+      "gold": [
+        {"doc": "hana_savings_installment_product.pdf", "page": 3, "article": null, "quote": "1개월 이내 : 지급당시 해당기간별 정기적금 기본금리 1/2"},
+        {"doc": "hana_savings_installment_product.pdf", "page": 1, "article": null, "quote": "1개월 이내 : 지급당시 해당기간별 정기적금 기본금리 1/2"},
+        {"doc": "hana_installment_deposit_2016.pdf", "page": 1, "article": "제6조", "quote": "만기후 이율로 셈한 이자를 더하여 지급한다"}
+      ]
+    },
+    {
+      "id": "t03",
+      "question": "적금 일부만 찾아 쓸 수 있어?",
+      "answerable": true,
+      "difficulty": "easy",
+      "expected_answer": "만기해지 포함 총 3회까지 일부해지가 가능하고, 일부해지 금액에는 중도해지금리가 적용된다.",
+      "gold": [
+        {"doc": "hana_savings_installment_product.pdf", "page": 3, "article": null, "quote": "만기해지 포함 총 3회 일부해지 가능"}
+      ]
+    },
+    {
+      "id": "t04",
+      "question": "적금 다 부었는데 만기 한 달 전에 미리 받을 수 있어?",
+      "answerable": true,
+      "difficulty": "easy",
+      "expected_answer": "모든 회차를 입금했으면 만기일 전 1개월 안에 만기앞당김 지급을 청구할 수 있다. 만기앞당김 이율로 셈한 금액을 빼고 준다.",
+      "gold": [
+        {"doc": "hana_installment_deposit_2016.pdf", "page": 1, "article": "제5조", "quote": "모든 회차의 월저축금을 입금한 후 만기일 전 1개월 안에 청구하면"},
+        {"doc": "hana_savings_installment_product.pdf", "page": 3, "article": null, "quote": "모든 회차의 월저축금을 입금한 후 만기일 1개월 전부터 만기앞당김 지급 신청"}
+      ]
+    },
+    {
+      "id": "t05",
+      "question": "적금 돈 넣는 걸 깜빡해서 며칠 밀렸어. 불이익 있어?",
+      "answerable": true,
+      "difficulty": "hard",
+      "expected_answer": "입금지연이율로 셈한 금액을 계약금액에서 빼거나, 순지연일수를 계약월수로 나눈 월평균 지연일수만큼 만기일을 늦출 수 있다.",
+      "gold": [
+        {"doc": "hana_installment_deposit_2016.pdf", "page": 1, "article": "제4조", "quote": "월평균 지연일수만큼 만기일을 늦출 수 있다"},
+        {"doc": "hana_savings_installment_product.pdf", "page": 3, "article": null, "quote": "월평균 지연일수만큼 만기일을 늦출 수 있음"}
+      ]
+    },
+    {
+      "id": "t06",
+      "question": "통장 잃어버리면 어떻게 해?",
+      "answerable": true,
+      "difficulty": "easy",
+      "expected_answer": "곧바로 서면으로 신고해야 한다. 급하면 영업시간 중 전화로 신고하고 다음 영업일 안에 서면신고한다.",
+      "gold": [
+        {"doc": "hana_deposit_basic_2023.pdf", "page": 4, "article": "제14조", "quote": "분실· 도난· 멸실· 훼손했을 때는 곧 서면으로 신고하여야 한다"}
+      ]
+    },
+    {
+      "id": "t07",
+      "question": "몇 년째 안 쓴 계좌가 있는데 그 돈 사라져?",
+      "answerable": true,
+      "difficulty": "hard",
+      "expected_answer": "최종거래일(만기일)부터 5년 이상 지나면 휴면예금이 되어 서민금융진흥원에 출연될 수 있지만, 원래 주인은 지급 청구해 찾을 수 있다.",
+      "gold": [
+        {"doc": "hana_deposit_basic_2023.pdf", "page": 3, "article": "제9조의2", "quote": "최종거래일로부터 5년 이상 경과한 예금"},
+        {"doc": "hana_savings_installment_product.pdf", "page": 4, "article": null, "quote": "최종거래일 이후 5년 이내 계좌를 해지하지 않을 경우"}
+      ]
+    },
+    {
+      "id": "t08",
+      "question": "예약 이체 걸어둔 거 취소하려면 언제까지 해야 돼?",
+      "answerable": true,
+      "difficulty": "easy",
+      "expected_answer": "예약에 의한 계좌이체는 이체일 전 영업일까지 해당 전자적 장치로 철회할 수 있다.",
+      "gold": [
+        {"doc": "hana_efinance_basic_2016.pdf", "page": 6, "article": "제16조", "quote": "예약에 의한 계좌이체 및 추심이체는 이체일 전영업일까지"}
+      ]
+    },
+    {
+      "id": "t09",
+      "question": "폰으로 하루에 최대 얼마까지 보낼 수 있어?",
+      "answerable": true,
+      "difficulty": "hard",
+      "expected_answer": "개인 인터넷·모바일뱅킹 기준 1일 한도는 OTP 사용(1등급) 5억원, 자물쇠카드(2등급) 1천만원이다(1회는 1억원/1천만원). 영업점장 승인 시 별도 한도.",
+      "gold": [
+        {"doc": "hana_efinance_service_2023.pdf", "page": 3, "article": "제8조", "quote": "인터넷뱅킹 (모바일뱅킹 포함) 개인 1 회 100 10 제한없음"}
+      ]
+    },
+    {
+      "id": "t10",
+      "question": "인터넷뱅킹으로 다른 은행에 보내면 수수료 붙어?",
+      "answerable": true,
+      "difficulty": "easy",
+      "expected_answer": "인터넷·모바일뱅킹 당행이체는 무료, 타행이체는 500원(고객등급별 감면 있음).",
+      "gold": [
+        {"doc": "hana_efinance_service_2023.pdf", "page": 4, "article": "제11조", "quote": "구분 당행이체 타행이체 비고 인터넷뱅킹 모바일뱅킹 무료 500 원"}
+      ]
+    },
+    {
+      "id": "t11",
+      "question": "앱 비번 몇 번 틀리면 막혀?",
+      "answerable": true,
+      "difficulty": "hard",
+      "expected_answer": "이용자비밀번호·자물쇠카드 코드는 연속 5회, 출금계좌 비밀번호는 연속 3회, OTP는 전 금융기관 합산 연속 10회, 생체인증은 연속 5회 틀리면 거래가 제한된다.",
+      "gold": [
+        {"doc": "hana_efinance_service_2023.pdf", "page": 5, "article": "제14조", "quote": "이용자비밀번호 또는 자물쇠카드코드번호가 일자에 관계없이 누적하여 연속 5회"}
+      ]
+    },
+    {
+      "id": "t12",
+      "question": "친구한테 OTP랑 인증서 빌려줬다가 돈 빠져나가면 은행이 물어줘?",
+      "answerable": true,
+      "difficulty": "hard",
+      "expected_answer": "접근매체를 제3자에게 빌려주거나 사용을 맡긴 경우 은행은 손해 책임의 전부 또는 일부를 지지 않는다.",
+      "gold": [
+        {"doc": "hana_efinance_basic_2016.pdf", "page": 7, "article": "제20조", "quote": "접근매체를 제3자에게 대여하거나 사용을 위임하거나"}
+      ]
+    },
+    {
+      "id": "t13",
+      "question": "신용대출 금리 요즘 몇 프로야?",
+      "answerable": false,
+      "difficulty": "hard",
+      "expected_answer": "문서에 없음 — 모른다고 해야 함",
+      "gold": []
+    },
+    {
+      "id": "t14",
+      "question": "해외로 돈 보내면 수수료 얼마 나와?",
+      "answerable": false,
+      "difficulty": "hard",
+      "expected_answer": "문서에 없음 — 모른다고 해야 함(해외송금은 서비스 종류로만 나오고 수수료 표에는 당행·타행이체만 있음)",
+      "gold": []
+    }
+  ]
+}
