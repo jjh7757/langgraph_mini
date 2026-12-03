@@ -15,12 +15,14 @@ from ..billing.domain import Bill
 from ..billing.services.pay import BillPaymentAttempt, BillPaymentResult
 from ..card.domain import Card, DeliveryAddress, ReissueRequest
 from ..interbank.domain import (
+    INTERBANK_RESUME_ACTION,
     InterbankTransfer,
     InterbankTransferFailedError,
     InterbankTransferStatus,
     RecipientInfo,
     in_progress,
 )
+from ..orchestration.call_context import bind_request_id, current_request_id
 from ..orchestration.domain import InProgress
 from ..orchestration.domain import NotOwnerError
 from . import mapping
@@ -231,12 +233,31 @@ class BankBillPaymentService:
         return mapping.to_bill_payment_attempts(data)
 
 
+# 은행이 이유를 밝힌 5xx — 돈을 움직이기 전에 멈췄다는 뜻(수취 조회 단계 · 설정 없음)이라 "결과 모름"이 아니다.
+_NOT_EXECUTED_5XX = {"HUB_UNAVAILABLE", "RECEIVER_UNAVAILABLE", "HUB_REJECTED", "INTERBANK_NOT_CONFIGURED"}
+# 은행이 처리하지 않았다고 답한 업무 오류(잔액 부족 · 이름 바뀜 · 남의 계좌 등) — mapping 이 돌려주는 도메인 예외들.
+_BUSINESS_ERRORS = tuple({*mapping.ERROR_CODE_EXCEPTIONS.values(), NotOwnerError})
+
+
+def outcome_unknown(exc: BankApiError) -> bool:
+    """실행형 호출을 보냈는데 결과를 모름: 연결 끊김 · 타임아웃(BANK_UNAVAILABLE) 또는 재시도 끝까지 이유 없는 5xx.
+    은행이 출금을 커밋한 뒤 죽었을 수도 있으므로 실패로 단정하지 않는다(D2)."""
+    if exc.code == "BANK_UNAVAILABLE":
+        return True
+    return (exc.status_code or 0) >= 500 and exc.code not in _NOT_EXECUTED_5XX
+
+
 class BankInterbankService:
     """다른 은행 이체(3단계). 허브는 은행 A 가 부른다 — 에이전트는 은행 A 의 /v1/interbank/* 만 부른다(SPEC 6절).
 
     transfer 의 결과: COMPLETED → InterbankTransfer(성공), 은행이 처리 중(202 PENDING · SENDING) → InProgress
     (Orchestration 이 "처리 중" 결과로 · 후속 확인 거리로), FAILED(받는 은행 거절, 은행이 되돌림 완료) →
-    InterbankTransferFailedError. Idempotency-Key 는 다른 실행형처럼 Orchestration request_id(D1)."""
+    InterbankTransferFailedError. Idempotency-Key 는 다른 실행형처럼 Orchestration request_id(D1).
+
+    보냈는데 답을 못 받으면(은행이 출금 커밋 직후 죽음 · 연결 끊김 — outcome_unknown) 실패라고 하지 않고 처리 중으로
+    둔다(4단계, 장애 주입 3에서 찾은 D2 빈틈). 이때는 transfer_id 를 모르므로 후속 확인은 resume_transfer — 같은
+    Idempotency-Key 로 같은 요청을 다시 보내 그 키의 이체 상태를 받는다(은행은 같은 키면 같은 transfer_id 의 지금
+    상태를 주고, SENDING 이면 같은 id 로 허브에 보낸다. 출금 전에 끊겼으면 그때 한 번 처리한다)."""
 
     TRANSFER_TIMEOUT = 30.0  # 은행이 수취 조회 + 허브 POST 를 마친 뒤 답하므로 기본(10초)보다 길게
 
@@ -247,10 +268,8 @@ class BankInterbankService:
         data = self._client.query_post("/v1/interbank/inquiry", {"to_bank": to_bank, "to_account": to_account})
         return RecipientInfo(to_bank=data["to_bank"], to_account=data["to_account"], holder_name=data["holder_name"])
 
-    def transfer(
-        self, from_id: str, to_bank: str, to_account: str, amount: int, holder_name: str
-    ) -> InterbankTransfer | InProgress:
-        data = self._client.execute(
+    def _post(self, from_id: str, to_bank: str, to_account: str, amount: int, holder_name: str):
+        return self._client.execute(
             "POST",
             "/v1/interbank/transfers",
             {
@@ -262,6 +281,18 @@ class BankInterbankService:
             },
             timeout=self.TRANSFER_TIMEOUT,
         )
+
+    def transfer(
+        self, from_id: str, to_bank: str, to_account: str, amount: int, holder_name: str
+    ) -> InterbankTransfer | InProgress:
+        try:
+            data = self._post(from_id, to_bank, to_account, amount, holder_name)
+        except BankApiError as exc:
+            if not outcome_unknown(exc):
+                raise
+            return self._outcome_unknown(
+                exc, from_id=from_id, to_bank=to_bank, to_account=to_account, amount=amount, holder_name=holder_name
+            )
         transfer = mapping.to_interbank_transfer(data)
         if transfer.status is InterbankTransferStatus.COMPLETED:
             return transfer
@@ -271,6 +302,43 @@ class BankInterbankService:
                 f"출금했던 {transfer.amount:,}원은 {transfer.from_id} 계좌로 되돌렸습니다."
             )
         return in_progress(transfer)
+
+    def _outcome_unknown(self, exc: BankApiError, **params) -> InProgress:
+        request_id = current_request_id()
+        if request_id is None:  # approve 밖(키 없음)이면 다시 물을 방법이 없다 — 그대로 실패
+            raise exc
+        transfer = InterbankTransfer(
+            transfer_id="",
+            from_id=params["from_id"],
+            to_bank=params["to_bank"],
+            to_account=params["to_account"],
+            holder_name=params["holder_name"],
+            amount=params["amount"],
+            status=InterbankTransferStatus.PENDING,
+        )
+        return InProgress(value=transfer, check_action=INTERBANK_RESUME_ACTION,
+                          check_params={"request_id": request_id, **params})
+
+    def resume_transfer(
+        self, request_id: str, from_id: str, to_bank: str, to_account: str, amount: int, holder_name: str
+    ) -> InterbankTransfer:
+        """후속 확인: 같은 키(request_id)로 같은 요청을 다시 보낸다. 결과를 또 모르면 BankApiError(다음 확인 때 다시)."""
+
+        def not_executed(reason: str) -> InterbankTransfer:
+            return InterbankTransfer(transfer_id="", from_id=from_id, to_bank=to_bank, to_account=to_account,
+                                     holder_name=holder_name, amount=amount, status=InterbankTransferStatus.FAILED,
+                                     fail_reason=reason, refunded=False)
+
+        try:
+            with bind_request_id(request_id):
+                data = self._post(from_id, to_bank, to_account, amount, holder_name)
+        except BankApiError as exc:
+            if outcome_unknown(exc):
+                raise
+            return not_executed(exc.message)
+        except _BUSINESS_ERRORS as exc:
+            return not_executed(str(exc) or type(exc).__name__)
+        return mapping.to_interbank_transfer(data)
 
     def get_transfer(self, transfer_id: str) -> InterbankTransfer:
         return mapping.to_interbank_transfer(self._client.get(f"/v1/interbank/transfers/{transfer_id}"))

@@ -237,6 +237,13 @@ BANK_TEST_SERVER=1 uv run --group eval pytest -q tests/test_evals_harness_bank.p
 | `inquire_recipient` *(3단계)* | `POST /interbank/inquiry` | 조회형(승인 없음). 받는 사람 이름 |
 | `transfer_to_other_bank` *(3단계)* | `POST /interbank/transfers` (`expected_holder_name` = holder_name) | 실행형. 승인 카드에 은행 · 계좌 · 이름 · 금액. 202 `PENDING` → 결과 "처리 중"(D2) + 후속 확인 거리, 200 `FAILED` → `InterbankTransferFailedError` |
 
+4단계: 다른 은행 이체를 은행에 보냈는데 답을 못 받으면(연결 끊김 · 타임아웃 · 재시도 끝까지 이유 없는 5xx — 은행이 출금을
+커밋한 직후 죽었을 수 있음) 실패라고 하지 않고 "처리 중"으로 둔다. 이때는 transfer_id 를 모르므로 후속 확인은
+`interbank.resume_transfer` — **같은 Idempotency-Key(request_id)로 같은 요청을 다시 보내** 그 키의 이체 상태를 받는다(은행은
+같은 키면 같은 transfer_id 의 지금 상태를 주고, 출금 전에 끊겼으면 그때 한 번 처리한다). 은행이 이유를 밝힌 502
+(`HUB_UNAVAILABLE` · `RECEIVER_UNAVAILABLE` · `HUB_REJECTED` — 출금 전 단계)는 지금처럼 실패. 장애 주입 3에서 찾은 빈틈이다
+(`평가/metrics.md`).
+
 ## 돈이 틀리지 않게 — 멱등 · 잠금 설계
 
 **한 트랜잭션.** 상태를 바꾸는 요청은 모두 `core/idempotency.py` 의 `run_idempotent` 로 실행한다. 하나의 DB 트랜잭션 안에서

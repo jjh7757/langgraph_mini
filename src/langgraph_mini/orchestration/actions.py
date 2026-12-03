@@ -248,4 +248,13 @@ def build_actions(repos: Repos) -> dict[str, ActionSpec]:
             verify_owner=lambda p, rid: None,
             execute=lambda p, services: services.interbank.get_transfer(p["transfer_id"]),
         ),
+        # 후속 확인용 — 보낸 뒤 답을 못 받아 transfer_id 를 모를 때. 같은 Idempotency-Key(request_id)로 같은 요청을
+        # 다시 보내 그 키의 이체 상태를 받는다(새 이체는 생기지 않음 — D1). 남의 계좌면 은행이 403.
+        "interbank.resume_transfer": ActionSpec(
+            required_params=["request_id", "from_id", "to_bank", "to_account", "amount", "holder_name"],
+            verify_owner=lambda p, rid: None,
+            execute=lambda p, services: services.interbank.resume_transfer(
+                p["request_id"], p["from_id"], p["to_bank"], p["to_account"], p["amount"], p["holder_name"]
+            ),
+        ),
     }

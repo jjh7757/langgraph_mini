@@ -43,6 +43,9 @@ class InterbankTransfer:
         who = f"{self.to_bank}은행 {self.to_account} {self.holder_name}님께 보낸 {self.amount:,}원 이체"
         if self.status is InterbankTransferStatus.COMPLETED:
             return f"앞서 처리 중이던 {who}가 완료되었습니다."
+        if not self.refunded and not self.transfer_id:
+            # 결과를 몰라 처리 중으로 두었던 것을 같은 멱등 키로 다시 물었더니 은행이 처리하지 않았다고 답함(출금 전)
+            return f"앞서 처리 중이던 {who}가 실패했습니다({self.fail_reason or '은행 거절'}). 돈은 출금되지 않았습니다."
         return (
             f"앞서 처리 중이던 {who}가 실패했습니다({self.fail_reason or '받는 은행 거절'}). "
             f"출금했던 {self.amount:,}원은 {self.from_id} 계좌로 되돌렸습니다."
@@ -84,6 +87,9 @@ class InterbankTransferFailedError(Exception):
 
 
 INTERBANK_CHECK_ACTION = "interbank.get_transfer"
+# 은행에 보냈는데 답을 못 받아(연결 끊김 · 재시도 끝까지 5xx) transfer_id 도 모를 때의 확인: 같은 Idempotency-Key 로
+# 같은 요청을 다시 보내 그 키의 이체 상태를 받는다(4단계 — 장애 주입 3에서 찾은 D2 빈틈).
+INTERBANK_RESUME_ACTION = "interbank.resume_transfer"
 
 
 def in_progress(transfer: InterbankTransfer) -> InProgress:
@@ -101,6 +107,10 @@ class InterbankService(Protocol):
 
     def get_transfer(self, transfer_id: str) -> InterbankTransfer: ...
 
+    def resume_transfer(
+        self, request_id: str, from_id: str, to_bank: str, to_account: str, amount: int, holder_name: str
+    ) -> InterbankTransfer: ...
+
 
 class UnsupportedInterbankService:
     """메모리 · JSON · SQL 백엔드용 — 모두 "지원 안 함"(구조화 실패로 LLM 에게 간다)."""
@@ -114,4 +124,7 @@ class UnsupportedInterbankService:
         raise InterbankNotSupportedError(self.MESSAGE)
 
     def get_transfer(self, transfer_id: str) -> InterbankTransfer:
+        raise InterbankNotSupportedError(self.MESSAGE)
+
+    def resume_transfer(self, request_id, from_id, to_bank, to_account, amount, holder_name):
         raise InterbankNotSupportedError(self.MESSAGE)
