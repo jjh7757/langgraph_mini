@@ -1785,6 +1785,26 @@
     const data = await res.json();
     threadId = data.thread_id;
     addMessage("안녕하세요! 계좌·카드·청구서 관련 요청을 말씀해주세요.", "bot");
+    setInterval(pollFollowups, 4000);
+  }
+
+  // 3단계: "처리 중"이던 다른 은행 이체가 확정되면 서버가 후속 메시지를 한 번만 준다 — 몇 초마다 가볍게 묻는다.
+  // 메시지를 보내는 중(sendBtn 꺼짐)이면 건너뛴다(승인 대기 중인 대화는 서버도 다음 조회로 미룬다).
+  let polling = false;
+  async function pollFollowups() {
+    if (!threadId || polling || sendBtn.disabled) return;
+    polling = true;
+    try {
+      const res = await fetch(`/api/threads/${threadId}/followups`);
+      if (!res.ok) return;
+      const data = await res.json();
+      (data.messages || []).forEach((m) => addMessage(m, "bot"));
+      if ((data.messages || []).length) refreshFromServer();
+    } catch (err) {
+      // 조회 실패는 조용히 넘기고 다음 주기에 다시
+    } finally {
+      polling = false;
+    }
   }
 
   // 화면 밖(챗봇)에서 데이터가 바뀐 뒤 계좌·카드·청구서를 다시 받아 지금 보고 있는 화면까지 갱신.

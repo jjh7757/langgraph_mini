@@ -7,7 +7,7 @@ OrchestrationService.query()/propose()가 전부 이 하나의 테이블을 봄 
 실행형은 propose 후 approve).
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from ..account.repository import AccountRepository
@@ -22,6 +22,7 @@ from ..card.repository import CardRepository
 from ..card.services.query import CardQueryService
 from ..card.services.reissue import CardReissueService
 from ..card.services.status import CardStatusService
+from ..interbank.domain import InterbankService, UnsupportedInterbankService
 from . import ownership as own
 
 
@@ -38,6 +39,8 @@ class Services:
     card_reissue: CardReissueService
     billing_query: BillingQueryService
     billing_payment: BillPaymentService
+    # 다른 은행 이체(3단계). 은행 백엔드만 실제 구현을 넣고, 나머지는 "지원 안 함"(InterbankNotSupportedError).
+    interbank: InterbankService = field(default_factory=UnsupportedInterbankService)
 
 
 @dataclass
@@ -222,5 +225,27 @@ def build_actions(repos: Repos) -> dict[str, ActionSpec]:
             required_params=["owner_id"],
             verify_owner=lambda p, rid: own.verify_is_self(p["owner_id"], rid),
             execute=lambda p, services: services.billing_query.get_unpaid_bills(p["owner_id"]),
+        ),
+        # ── interbank(다른 은행 이체, 3단계): 실행형 ──────────────────────
+        # holder_name(승인 카드에 보인 받는 사람 이름)도 params 라 승인 내용 해시(D3)에 묶인다 — 은행은 보내기
+        # 직전 다시 조회해 다르면 409 HOLDER_CHANGED(RecipientHolderChangedError).
+        "interbank.transfer": ActionSpec(
+            required_params=["from_id", "to_bank", "to_account", "amount", "holder_name"],
+            verify_owner=lambda p, rid: own.verify_account_owner(repos.account, p["from_id"], rid),
+            execute=lambda p, services: services.interbank.transfer(
+                p["from_id"], p["to_bank"], p["to_account"], p["amount"], p["holder_name"]
+            ),
+        ),
+        # ── interbank: 조회형 ──────────────────────────────────────────
+        "interbank.inquire_recipient": ActionSpec(
+            required_params=["to_bank", "to_account"],
+            verify_owner=lambda p, rid: None,  # 남의 계좌 이름 조회가 목적(돈은 안 움직임). 사용자 토큰으로 부른다
+            execute=lambda p, services: services.interbank.inquire_recipient(p["to_bank"], p["to_account"]),
+        ),
+        # 후속 확인용(followups) — 챗봇 tool 로는 두지 않는다. 남의 이체면 은행이 403 → NotOwnerError.
+        "interbank.get_transfer": ActionSpec(
+            required_params=["transfer_id"],
+            verify_owner=lambda p, rid: None,
+            execute=lambda p, services: services.interbank.get_transfer(p["transfer_id"]),
         ),
     }

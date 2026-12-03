@@ -7,6 +7,7 @@ agent/assembly.py(저장소 7개 → 도메인 서비스)와 달리 Services 8�
 
 from ..orchestration.actions import Repos, Services, build_actions
 from ..orchestration.completed_repository import CompletedRequestRepository
+from ..orchestration.followups import FollowupRepository
 from ..orchestration.pending_repository import PendingRepository
 from ..orchestration.service import OrchestrationService
 from .client import BankClient
@@ -20,6 +21,7 @@ from .services import (
     BankCardQueryService,
     BankCardReissueService,
     BankCardStatusService,
+    BankInterbankService,
 )
 from .session import BankSessionProvider, make_requester_scope
 
@@ -34,6 +36,7 @@ def build_bank_services(client: BankClient) -> Services:
         card_reissue=BankCardReissueService(client),
         billing_query=BankBillingQueryService(client),
         billing_payment=BankBillPaymentService(client),
+        interbank=BankInterbankService(client),
     )
 
 
@@ -52,13 +55,16 @@ def assemble_bank_orchestration(
     session_provider: BankSessionProvider,
     pending_repo: PendingRepository,
     completed_repo: CompletedRequestRepository,
+    followup_repo: FollowupRepository | None = None,
 ) -> OrchestrationService:
+    """followup_repo: 다른 은행 이체가 "처리 중"으로 끝나면 확인할 거리를 남길 곳(3단계, orchestration/followups.py)."""
     return OrchestrationService(
         build_actions(build_bank_repos(client)),
         build_bank_services(client),
         pending_repo,
         completed_repo,
         requester_scope=make_requester_scope(session_provider),
+        followup_repo=followup_repo,
     )
 
 

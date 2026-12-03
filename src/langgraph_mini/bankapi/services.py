@@ -14,6 +14,14 @@ from ..account.services.transfer import ConditionalTransferNotNeededError, Condi
 from ..billing.domain import Bill
 from ..billing.services.pay import BillPaymentAttempt, BillPaymentResult
 from ..card.domain import Card, DeliveryAddress, ReissueRequest
+from ..interbank.domain import (
+    InterbankTransfer,
+    InterbankTransferFailedError,
+    InterbankTransferStatus,
+    RecipientInfo,
+    in_progress,
+)
+from ..orchestration.domain import InProgress
 from ..orchestration.domain import NotOwnerError
 from . import mapping
 from .client import BankClient
@@ -221,3 +229,48 @@ class BankBillPaymentService:
             "POST", "/v1/bills/pay-all", {"account_id": account_id, "bill_ids": list(bill_ids)}
         )
         return mapping.to_bill_payment_attempts(data)
+
+
+class BankInterbankService:
+    """다른 은행 이체(3단계). 허브는 은행 A 가 부른다 — 에이전트는 은행 A 의 /v1/interbank/* 만 부른다(SPEC 6절).
+
+    transfer 의 결과: COMPLETED → InterbankTransfer(성공), 은행이 처리 중(202 PENDING · SENDING) → InProgress
+    (Orchestration 이 "처리 중" 결과로 · 후속 확인 거리로), FAILED(받는 은행 거절, 은행이 되돌림 완료) →
+    InterbankTransferFailedError. Idempotency-Key 는 다른 실행형처럼 Orchestration request_id(D1)."""
+
+    TRANSFER_TIMEOUT = 30.0  # 은행이 수취 조회 + 허브 POST 를 마친 뒤 답하므로 기본(10초)보다 길게
+
+    def __init__(self, client: BankClient) -> None:
+        self._client = client
+
+    def inquire_recipient(self, to_bank: str, to_account: str) -> RecipientInfo:
+        data = self._client.query_post("/v1/interbank/inquiry", {"to_bank": to_bank, "to_account": to_account})
+        return RecipientInfo(to_bank=data["to_bank"], to_account=data["to_account"], holder_name=data["holder_name"])
+
+    def transfer(
+        self, from_id: str, to_bank: str, to_account: str, amount: int, holder_name: str
+    ) -> InterbankTransfer | InProgress:
+        data = self._client.execute(
+            "POST",
+            "/v1/interbank/transfers",
+            {
+                "from_account_id": from_id,
+                "to_bank": to_bank,
+                "to_account": to_account,
+                "amount": amount,
+                "expected_holder_name": holder_name,
+            },
+            timeout=self.TRANSFER_TIMEOUT,
+        )
+        transfer = mapping.to_interbank_transfer(data)
+        if transfer.status is InterbankTransferStatus.COMPLETED:
+            return transfer
+        if transfer.status is InterbankTransferStatus.FAILED:
+            raise InterbankTransferFailedError(
+                f"받는 은행이 이체를 거절했습니다({transfer.fail_reason or '사유 없음'}). "
+                f"출금했던 {transfer.amount:,}원은 {transfer.from_id} 계좌로 되돌렸습니다."
+            )
+        return in_progress(transfer)
+
+    def get_transfer(self, transfer_id: str) -> InterbankTransfer:
+        return mapping.to_interbank_transfer(self._client.get(f"/v1/interbank/transfers/{transfer_id}"))

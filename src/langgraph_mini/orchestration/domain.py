@@ -11,16 +11,54 @@ class PendingStatus(Enum):
     REJECTED = "거절됨"
     EXECUTED = "완료"
     FAILED = "실패"  # execute가 도메인 예외를 던진 경우
+    # 실행은 했지만 결과가 아직 확정되지 않음(다른 은행 이체가 허브에서 처리 중 — 설계서 D2).
+    # 확정되면 OrchestrationService.resolve_in_progress 가 EXECUTED · FAILED 로 바꾼다.
+    PROCESSING = "처리중"
+
+
+class ResultStatus(Enum):
+    """실행 결과 셋(설계서 D2). SUCCEEDED · FAILED 는 기존 success True · False 와 같고,
+    PENDING 은 "처리 중 — 완료 아님, 확정되면 알림"이다."""
+
+    SUCCEEDED = "성공"
+    FAILED = "실패"
+    PENDING = "처리중"
 
 
 @dataclass
 class ActionResult:
-    """예외 → 구조화 변환 결과. approve()가 도메인 예외를 그대로 올리지 않고 여기 담아 반환."""
+    """예외 → 구조화 변환 결과. approve()가 도메인 예외를 그대로 올리지 않고 여기 담아 반환.
+
+    status(결과 셋, D2): 생략하면 success 에서 정한다(True → SUCCEEDED, False → FAILED) — 기존 코드 ·
+    저장된 기록 그대로 동작. PENDING 은 success=False 와 함께 오지만 실패가 아니다: 처리 중이라는
+    별도 상태이므로 success 만 보지 말고 status(또는 .pending)로 가른다."""
 
     success: bool
     value: Any = None
     error_type: str | None = None
     error_message: str | None = None
+    status: ResultStatus | None = None
+
+    def __post_init__(self) -> None:
+        if self.status is None:
+            self.status = ResultStatus.SUCCEEDED if self.success else ResultStatus.FAILED
+
+    @property
+    def pending(self) -> bool:
+        return self.status is ResultStatus.PENDING
+
+
+@dataclass
+class InProgress:
+    """도메인 서비스가 "접수는 됐지만 결과가 아직 확정되지 않음"을 알리는 반환값(D2).
+
+    approve() 는 이것을 받으면 ActionResult(status=PENDING, value=value) 로 돌려주고 요청을 PROCESSING 으로
+    두며, 후속 메시지 저장소(followups)에 check_action · check_params 를 남긴다 — 나중에
+    orchestration.query(check_action, check_params) 로 다시 확인해 확정되면 대화에 후속 메시지를 붙인다."""
+
+    value: Any
+    check_action: str
+    check_params: dict
 
 
 @dataclass

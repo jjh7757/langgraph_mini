@@ -11,7 +11,9 @@ confirmation.py, propose_tools.py, context.py는 전혀 건드리지 않는다.
 
 LANGGRAPH_MINI_BACKEND=bank + BANK_BASE_URL 이면 계좌·카드·청구서는 은행 A 서버(bank/) HTTP API 로
 조회·실행한다(agent.wiring.build_orchestration_bank, 데모 사용자 고정 — 시드 사용자 로그인).
-승인 대기(Redis)·끝난 요청(Postgres)은 그대로 에이전트 쪽에 둔다.
+승인 대기(Redis)·끝난 요청(Postgres)은 그대로 에이전트 쪽에 둔다. 다른 은행 이체가 "처리 중"으로 끝나면
+확인 거리를 Redis 에 두고, 프런트(chat.html)가 몇 초마다 GET /api/threads/{thread_id}/followups 로 확정된
+후속 메시지를 받아 채팅에 붙인다(그래프 메시지 기록에도 붙음, 같은 것은 한 번만 — 3단계).
 """
 
 import logging
@@ -38,8 +40,13 @@ from ..account.services.transfer import (
     StaleConditionalTransferError,
 )
 from ..agent.demo_data import DEMO_OWNER_ID, ensure_demo_data
-from ..agent.graph import build_graph, extract_reply_text
-from ..agent.wiring import bank_base_url_from_env, build_orchestration_bank, build_orchestration_sql
+from ..agent.graph import build_graph, deliver_followups, extract_reply_text
+from ..agent.wiring import (
+    bank_base_url_from_env,
+    build_followups,
+    build_orchestration_bank,
+    build_orchestration_sql,
+)
 from ..bankapi.errors import BankApiError
 from ..billing.domain import BillAlreadyPaidError, BillNotFoundError
 from ..billing.repository_sql import SqlBillRepository
@@ -65,12 +72,13 @@ from ..orchestration.domain import (
     PendingRequestNotFoundError,
     PendingRequestNotPendingError,
 )
+from ..orchestration.followups import RedisFollowupRepository
 from ..orchestration.pending_repository_redis import RedisPendingRepository
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
-_state: dict = {"pool": None, "graph_app": None, "orchestration": None}
+_state: dict = {"pool": None, "graph_app": None, "orchestration": None, "followups": None}
 # thread_id -> 현재 interrupt() 응답 대기 중인지. 순수 최적화용 — 재배포로 날아가도
 # 안전하다: graph.py의 check_recovery 노드가 재시작 후 orchestration의 durable pending
 # 상태를 다시 읽어 스스로 복구하므로, 이 세트가 비어 있어도 다음 메시지가 check_recovery를
@@ -103,8 +111,10 @@ async def lifespan(app: FastAPI):
             bank_base_url,
             pending_repo=RedisPendingRepository(redis_client),
             completed_repo=SqlCompletedRequestRepository(),
+            followup_repo=RedisFollowupRepository(redis_client),
         )
     _state["orchestration"] = orchestration
+    _state["followups"] = build_followups(orchestration)  # 은행 백엔드만(아니면 None — 빈 목록)
 
     # GOOGLE_API_KEY/GEMINI_API_KEY가 없으면 여기서 죽지 않게 함 — DB 마이그레이션이나
     # 배포 파이프라인 점검처럼 LLM 없이도 헬스체크(GET /)는 확인하고 싶을 때가 있어서,
@@ -279,6 +289,8 @@ def _run_action(action: str, params: dict):
         action, params, requester_id=DEMO_OWNER_ID, thread_id=f"rest-{request_id}", request_id=request_id
     )
     result = orchestration.approve(pending.request_id)
+    if result.pending:  # 처리 중(다른 은행 이체) — 실패가 아니다. 지금 아는 내용을 돌려준다
+        return result.value
     if not result.success:
         message = _ERROR_MESSAGES.get(result.error_type, result.error_message or "요청을 처리할 수 없습니다.")
         raise HTTPException(status_code=400, detail=message)
@@ -333,6 +345,19 @@ def chat(thread_id: str, body: ChatMessage) -> JSONResponse:
     messages = result.get("messages") or []
     reply = extract_reply_text(messages[-1].content) if messages else ""
     return JSONResponse({"reply": reply, "waiting_for_confirmation": False})
+
+
+@app.get("/api/threads/{thread_id}/followups")
+def thread_followups(thread_id: str) -> JSONResponse:
+    """처리 중이던 다른 은행 이체 중 확정된 것의 후속 메시지(3단계). 프런트가 몇 초마다 가볍게 부른다.
+    같은 메시지는 한 번만 오고, 그래프 메시지 기록에도 붙는다. 승인 대기 중인 대화는 다음 조회로 미룬다."""
+    graph_app, followups = _state["graph_app"], _state["followups"]
+    if graph_app is None or followups is None or thread_id in _interrupted_threads:
+        return JSONResponse({"messages": []})
+    config = {"configurable": {"thread_id": thread_id, "requester_id": DEMO_OWNER_ID}}
+    with request_transaction(_state["pool"]):
+        messages = deliver_followups(graph_app, config, followups)
+    return JSONResponse({"messages": messages})
 
 
 # ---------------------------------------------------------------------------

@@ -55,6 +55,14 @@ SYSTEM_PROMPT = (
     "- \"이체해줘\" → 계좌/금액을 전혀 특정할 수 없으므로 tool 호출 없이 필요한 정보를 되물음\n"
     "- \"그 카드 잠가줘\" → 직전 대화에서 언급된 카드가 명확하면 그 ID로 바로 "
     "lock_temporarily 호출, 불명확하면 get_my_cards로 후보를 보여주고 선택받음"
+    # ── 3단계: 다른 은행 이체 규칙(위 문장은 그대로 두고 덧붙임) ──
+    "\n\n다른 은행 이체 규칙:\n"
+    "6. 다른 은행 계좌로 보내 달라고 하면 먼저 inquire_recipient로 받는 사람 이름을 조회한 뒤, 조회한 이름을 "
+    "holder_name에 그대로 넣어 transfer_to_other_bank를 호출하세요.\n"
+    "7. 조회한 이름이 사용자가 말한 받는 사람과 다르면 transfer_to_other_bank를 호출하지 말고, 실제 예금주 "
+    "이름을 알려 주며 그 사람에게 보낼지 먼저 물어보세요.\n"
+    "8. transfer_to_other_bank 결과가 \"처리 중\"이면 완료라고 말하지 마세요 — 아직 처리 중이며 결과가 "
+    "확정되면 알려 드린다고만 안내하세요."
 )
 
 
@@ -63,7 +71,8 @@ def build_graph(llm, orchestration: OrchestrationService, confirmation_llm=None)
     confirmation_llm: 승인 루프의 자연어 분류에 쓸 chat model(.with_structured_output 지원).
     생략하면 llm을 그대로 재사용(에이전트_설계.md 9절 — 아직 안 정한 것)."""
     confirmation_llm = confirmation_llm or llm
-    tools = build_tools(orchestration, confirmation_llm)
+    # 다른 은행 tool 2개도 늘 붙인다(3단계) — 메모리 · JSON · SQL 백엔드에서는 "지원 안 함" 구조화 실패.
+    tools = build_tools(orchestration, confirmation_llm, include_interbank=True)
     llm_with_tools = llm.bind_tools(tools)
 
     def check_recovery(state: MessagesState, config):
@@ -165,3 +174,19 @@ def _route_after_agent(state: MessagesState) -> str:
     if isinstance(last, AIMessage) and last.tool_calls:
         return "tools"
     return END
+
+
+def deliver_followups(app, config, followups) -> list[str]:
+    """처리 중이던 실행(다른 은행 이체)이 확정됐으면 후속 메시지를 받아 그래프 상태(메시지 기록)에도 붙인다(3단계, D2).
+
+    followups: orchestration.followups.FollowupService(없으면 아무것도 안 함). 같은 메시지는 그쪽이 한 번만 준다.
+    승인 대기(interrupt) 중인 대화에는 지금 붙이지 않고 다음 확인 때로 미룬다 — 대기 중인 승인 흐름을 건드리지
+    않으려고. CLI 는 입력을 받기 전마다, 웹은 GET /api/threads/{thread_id}/followups 로 부른다."""
+    if followups is None:
+        return []
+    if app.get_state(config).next:
+        return []
+    messages = followups.check(config["configurable"]["thread_id"])
+    if messages:
+        app.update_state(config, {"messages": [AIMessage(content=m) for m in messages]}, as_node="agent")
+    return messages

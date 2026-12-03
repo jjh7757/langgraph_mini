@@ -41,6 +41,13 @@ from ..card.domain import (
     ReissueRequestNotModifiableError,
     ReissueStatus,
 )
+from ..interbank.domain import (
+    InterbankSameBankError,
+    InterbankTransfer,
+    InterbankTransferStatus,
+    RecipientHolderChangedError,
+    RecipientNotFoundError,
+)
 from ..orchestration.domain import IdempotencyConflictError, NotOwnerError
 from .errors import BankApiError
 
@@ -70,6 +77,11 @@ ERROR_CODE_EXCEPTIONS: dict[str, type[Exception]] = {
     "BILL_NOT_FOUND": BillNotFoundError,
     "BILL_FORBIDDEN": NotOwnerError,
     "BILL_ALREADY_PAID": BillAlreadyPaidError,
+    # 다른 은행 이체(3단계)
+    "SAME_BANK": InterbankSameBankError,
+    "RECIPIENT_NOT_FOUND": RecipientNotFoundError,
+    "HOLDER_CHANGED": RecipientHolderChangedError,
+    "INTERBANK_TRANSFER_FORBIDDEN": NotOwnerError,
     # 멱등 키
     "IDEMPOTENCY_KEY_REUSED": IdempotencyConflictError,
     # 형식(금액 0 이하 · 별명 길이 등) — 원본 도메인은 ValueError
@@ -223,3 +235,30 @@ def to_bill_payment_attempts(data: dict[str, Any]) -> list[BillPaymentAttempt]:
             )
         )
     return attempts
+
+
+# ── 다른 은행 이체(3단계) ─────────────────────────────────────────────
+
+_INTERBANK_STATUS = {
+    "COMPLETED": InterbankTransferStatus.COMPLETED,
+    "FAILED": InterbankTransferStatus.FAILED,
+    "PENDING": InterbankTransferStatus.PENDING,
+    "SENDING": InterbankTransferStatus.PENDING,  # 은행이 허브에 보냈는지 아직 모름 — 에이전트에게는 똑같이 "처리 중"
+}
+
+
+def to_interbank_transfer(data: dict[str, Any]) -> InterbankTransfer:
+    reason = None
+    if data.get("fail_code") or data.get("fail_message"):
+        reason = " ".join(part for part in (data.get("fail_message"), f"({data.get('fail_code')})") if part)
+    return InterbankTransfer(
+        transfer_id=data["transfer_id"],
+        from_id=data["from_account_id"],
+        to_bank=data["to_bank"],
+        to_account=data["to_account"],
+        holder_name=data.get("holder_name") or data.get("expected_holder_name") or "",
+        amount=data["amount"],
+        status=_INTERBANK_STATUS[data["status"]],
+        fail_reason=reason,
+        refunded=bool(data.get("refunded")),
+    )

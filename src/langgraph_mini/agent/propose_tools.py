@@ -27,7 +27,14 @@ from ..account.domain import (
 )
 from ..account.services.transfer import ConditionalTransferNotNeededError
 from ..billing.domain import BillNotFoundError
+from ..bankapi.errors import BankApiError
 from ..card.domain import CardNotFoundError, DeliveryAddress, ReissueRequestNotFoundError
+from ..interbank.domain import (
+    InterbankNotSupportedError,
+    InterbankSameBankError,
+    RecipientNameMismatchError,
+    RecipientNotFoundError,
+)
 from ..orchestration.domain import ActionResult, NotOwnerError
 from ..orchestration.service import OrchestrationService
 from .confirmation import propose_and_confirm
@@ -104,14 +111,50 @@ def _revision_note(requested: dict, executed: dict) -> str | None:
     )
 
 
+# 다른 은행 tool(3단계)이 조회 단계에서 낼 수 있는 "예상된" 실패. 은행 연결 · 허브 장애(BankApiError)는
+# 은행 문구를 그대로 보여 준다(잠시 뒤 다시 시도 등).
+_INTERBANK_QUERY_ERRORS = (
+    InterbankNotSupportedError,
+    InterbankSameBankError,
+    RecipientNotFoundError,
+    NotOwnerError,
+    AccountNotFoundError,
+    BankApiError,
+)
+_INTERBANK_ERROR_MESSAGES: dict[type[Exception], str] = {
+    InterbankSameBankError: "받는 은행이 내 은행입니다 — 은행 안 이체(transfer_money)를 쓰세요.",
+    RecipientNotFoundError: "받는 은행에 그 계좌가 없습니다. 은행 코드와 계좌번호를 확인하세요.",
+    NotOwnerError: "본인 소유가 아니어서 처리할 수 없습니다.",
+    AccountNotFoundError: "계좌를 찾을 수 없습니다.",
+}
+
+# "처리 중"(D2) 결과를 LLM 에게 줄 때의 문구 — 완료가 아니라는 것을 분명히.
+PENDING_NOTICE = (
+    "처리 중 — 완료 아님. 받는 은행의 최종 결과를 아직 모릅니다. 확정되면 이 대화에 알림이 붙습니다. "
+    "사용자에게 '완료'라고 말하지 말고 '처리 중이며 확정되면 알려 드린다'고만 안내할 것"
+)
+
+
+def _format_interbank_error(exc: Exception) -> str:
+    message = _INTERBANK_ERROR_MESSAGES.get(type(exc)) or str(exc) or type(exc).__name__
+    if isinstance(exc, BankApiError):
+        message = exc.message
+    return f"실패({type(exc).__name__}): {message}"
+
+
 def _format_result(result: ActionResult, revision_note: str | None = None) -> str:
     note = f"({revision_note})" if revision_note else ""
+    if result.pending:
+        return f"{PENDING_NOTICE}{note}: {_format_value(result.value)}"
     if result.success:
         return f"완료{note}: {_format_value(result.value)}"
     return f"실패({result.error_type}){note}: {result.error_message}"
 
 
-def build_tools(orchestration: OrchestrationService, confirmation_llm) -> list:
+def build_tools(orchestration: OrchestrationService, confirmation_llm, *, include_interbank: bool = False) -> list:
+    """include_interbank: 다른 은행 tool 2개(inquire_recipient · transfer_to_other_bank, 3단계)를 더한다.
+    그래프(build_graph)는 모든 백엔드에서 켠다 — 메모리 · JSON · SQL 백엔드에서는 "지원 안 함" 구조화 실패를
+    돌려준다. 생략하면 예전 22개 그대로."""
     def _propose(action: str, params: dict, tool_call_id: str, config: RunnableConfig) -> str:
         ctx = get_context(config)
         result = propose_and_confirm(
@@ -406,6 +449,62 @@ def build_tools(orchestration: OrchestrationService, confirmation_llm) -> list:
         ctx = get_context(config)
         return _query("billing.get_unpaid_bills", {"owner_id": ctx.requester_id}, config)
 
+    # ── 다른 은행(3단계) 2개 ──────────────────────────────────────────
+
+    def _inquire(to_bank: str, to_account: str, requester_id: str):
+        return orchestration.query(
+            "interbank.inquire_recipient", {"to_bank": to_bank, "to_account": to_account}, requester_id
+        )
+
+    @tool
+    def inquire_recipient(to_bank: str, to_account: str, config: RunnableConfig) -> str:
+        """다른 은행 계좌의 받는 사람(예금주) 이름을 조회합니다. to_bank는 은행 코드 숫자 3자리(예: 902),
+        to_account는 계좌번호입니다. 돈은 움직이지 않습니다(승인 없음). 다른 은행으로 보내기 전에 먼저 부르세요."""
+        ctx = get_context(config)
+        try:
+            info = _inquire(to_bank, to_account, ctx.requester_id)
+        except _INTERBANK_QUERY_ERRORS as exc:
+            return _format_interbank_error(exc)
+        return _format_value(info)
+
+    @tool
+    def transfer_to_other_bank(
+        from_id: str,
+        to_bank: str,
+        to_account: str,
+        amount: int,
+        holder_name: str,
+        tool_call_id: Annotated[str, InjectedToolCallId],
+        config: RunnableConfig,
+    ) -> str:
+        """다른 은행 계좌로 이체합니다(은행 간 중계 허브 경유). holder_name에는 inquire_recipient로 조회한
+        받는 사람 이름을 그대로 넣으세요. 실행 전 사용자 승인이 필요합니다(승인 카드에 은행 · 계좌 · 받는 사람
+        이름 · 금액이 보임). 결과가 "처리 중"이면 아직 완료가 아닙니다."""
+        ctx = get_context(config)
+        params = {
+            "from_id": from_id,
+            "to_bank": to_bank,
+            "to_account": to_account,
+            "amount": amount,
+            "holder_name": holder_name,
+        }
+        # interrupt 재개로 다시 실행되면(같은 tool_call_id) 이미 만든 제안을 그대로 이어간다 — 이름을 다시
+        # 조회하지 않는다(최종 확인은 은행이 보내기 직전에 한다: 다르면 RecipientHolderChangedError).
+        if orchestration.find_request(tool_call_id) is None:
+            try:
+                info = _inquire(to_bank, to_account, ctx.requester_id)
+            except _INTERBANK_QUERY_ERRORS as exc:
+                return _format_interbank_error(exc)
+            if "".join(info.holder_name.split()) != "".join(holder_name.split()):
+                return (
+                    f"실패({RecipientNameMismatchError.__name__}): 조회한 예금주는 '{info.holder_name}'로, "
+                    f"요청한 받는 사람 '{holder_name}'과 다릅니다. 실행하지 않았습니다 — 사용자에게 실제 예금주 "
+                    "이름을 알리고 계속할지 확인하세요."
+                )
+        return _propose("interbank.transfer", params, tool_call_id, config)
+
+    interbank_tools = [inquire_recipient, transfer_to_other_bank] if include_interbank else []
+
     return [
         rename_account,
         transfer_money,
@@ -429,4 +528,5 @@ def build_tools(orchestration: OrchestrationService, confirmation_llm) -> list:
         get_reissue_request,
         get_reissue_requests_by_card,
         get_my_unpaid_bills,
+        *interbank_tools,
     ]

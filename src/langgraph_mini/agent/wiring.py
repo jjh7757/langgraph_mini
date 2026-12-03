@@ -25,6 +25,7 @@ from ..card.reissue_request_repository_sql import SqlReissueRequestRepository
 from ..orchestration.completed_repository import CompletedRequestRepository
 from ..orchestration.completed_repository_json import JsonCompletedRequestRepository
 from ..orchestration.completed_repository_sql import SqlCompletedRequestRepository
+from ..orchestration.followups import FollowupRepository, FollowupService, JsonFollowupRepository
 from ..orchestration.pending_repository import PendingRepository
 from ..orchestration.pending_repository_json import JsonPendingRepository
 from ..orchestration.pending_repository_redis import RedisPendingRepository
@@ -91,6 +92,7 @@ def build_orchestration_bank(
     *,
     pending_repo: PendingRepository | None = None,
     completed_repo: CompletedRequestRepository | None = None,
+    followup_repo: FollowupRepository | None = None,
     data_dir: str | Path = "data",
     transport=None,
 ) -> OrchestrationService:
@@ -99,6 +101,8 @@ def build_orchestration_bank(
 
     session_provider: requester_id → 은행 JWT(bankapi.session.BankSessionProvider). 생략하면 시드 사용자
     로그인(시험용 비밀번호 — 데모 · 시험 · 평가용)으로 받는다. transport 는 시험에서 httpx 전송층을 바꿀 때.
+    followup_repo: 다른 은행 이체가 "처리 중"으로 끝나면 확인할 거리를 남길 곳(3단계). 생략하면 data_dir 의
+    followups.json(CLI). 웹은 Redis 것을 넘긴다. 후속 메시지는 build_followups(orchestration) 로 확인한다.
     """
     from ..bankapi.assembly import assemble_bank_orchestration, seed_login_session_provider
     from ..bankapi.client import BankClient
@@ -110,4 +114,11 @@ def build_orchestration_bank(
         session_provider=session_provider or seed_login_session_provider(client),
         pending_repo=pending_repo or JsonPendingRepository(data_dir / "pending_requests.json"),
         completed_repo=completed_repo or JsonCompletedRequestRepository(data_dir / "completed_requests.json"),
+        followup_repo=followup_repo or JsonFollowupRepository(data_dir / "followups.json"),
     )
+
+
+def build_followups(orchestration: OrchestrationService) -> FollowupService | None:
+    """후속 메시지 확인기(3단계). 확인 거리 저장소가 없는 조립(메모리 · JSON · SQL 백엔드)이면 None."""
+    repo = orchestration.followup_repository
+    return None if repo is None else FollowupService(orchestration, repo)

@@ -14,6 +14,8 @@
 LANGGRAPH_MINI_BACKEND=bank + BANK_BASE_URL 이면 계좌·카드·청구서 조회·실행을 은행 A 서버
 (bank/) HTTP API 로 한다(agent.wiring.build_orchestration_bank — 시드 사용자 로그인). 그때 데모
 데이터는 은행 시드가 맡고, 승인 대기·끝난 요청만 data/bank/*.json 에 둔다.
+다른 은행 이체가 "처리 중"으로 끝나면 data/bank/followups.json 에 기억해 두고, 입력을 받기 전마다 확인해
+확정됐으면 후속 메시지("[후속 안내] …")를 출력하고 대화 기록에도 붙인다(3단계).
 """
 
 import os
@@ -24,8 +26,13 @@ from dotenv import load_dotenv
 from langchain_core.messages import HumanMessage
 
 from .agent.demo_data import DEMO_OWNER_ID, ensure_demo_data
-from .agent.graph import build_graph, extract_reply_text
-from .agent.wiring import bank_base_url_from_env, build_orchestration, build_orchestration_bank
+from .agent.graph import build_graph, deliver_followups, extract_reply_text
+from .agent.wiring import (
+    bank_base_url_from_env,
+    build_followups,
+    build_orchestration,
+    build_orchestration_bank,
+)
 
 DEFAULT_THREAD_ID = "default"
 
@@ -85,11 +92,23 @@ def main() -> None:
         print("[이전에 처리하지 못한 요청이 남아있어요. 확인할게요]")
         _run_and_handle(app, config, {"messages": []})
 
-    _repl(app, config)
+    _repl(app, config, build_followups(orchestration))
 
 
-def _repl(app, config) -> None:
+def _print_followups(app, config, followups) -> None:
+    """처리 중이던 다른 은행 이체가 확정됐으면 후속 메시지를 출력(그래프 메시지 기록에도 붙음). 같은 것은 한 번만."""
+    try:
+        messages = deliver_followups(app, config, followups)
+    except Exception as exc:  # noqa: BLE001 — 은행 연결 등 확인 실패는 다음 입력 때 다시 본다
+        print(f"[후속 확인 실패: {type(exc).__name__}]")
+        return
+    for message in messages:
+        print(f"봇> {message}")
+
+
+def _repl(app, config, followups=None) -> None:
     while True:
+        _print_followups(app, config, followups)
         try:
             text = input("나> ").strip()
         except (EOFError, KeyboardInterrupt):

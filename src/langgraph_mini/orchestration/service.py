@@ -19,12 +19,15 @@ from .domain import (
     ActionResult,
     ApprovalMismatchError,
     IdempotencyConflictError,
+    InProgress,
     MissingParamsError,
     PendingRequest,
     PendingRequestNotFoundError,
     PendingRequestNotPendingError,
     PendingStatus,
+    ResultStatus,
 )
+from .followups import Followup, FollowupRepository
 from .params_hash import compute_params_hash
 from .pending_repository import PendingRepository
 
@@ -45,17 +48,22 @@ class OrchestrationService:
         completed_repo: CompletedRequestRepository,
         *,
         requester_scope: RequesterScope | None = None,
+        followup_repo: FollowupRepository | None = None,
     ) -> None:
         """requester_scope: 소유권 검사 · 실행(도메인 서비스 호출)을 감쌀 "요청자 범위". 메모리 · JSON ·
         SQL 백엔드는 필요 없어 생략(아무것도 안 함). 은행 백엔드는 그 요청자의 은행 토큰을 contextvar 에
         거는 함수를 넘긴다(bankapi/session.py) — Services 는 프로세스에 하나라 호출마다 누가 부르는지
         모르므로, requester 를 아는 이 클래스의 입구(query · propose · revise · approve)에서 건다.
-        approve 는 저장된 request.requester_id(제안한 사람)로 건다."""
+        approve 는 저장된 request.requester_id(제안한 사람)로 건다.
+
+        followup_repo: 실행 결과가 "처리 중"(도메인 서비스가 InProgress 를 돌려줌 — 다른 은행 이체)이면 확인할
+        거리를 남길 저장소(orchestration/followups.py). 생략하면 남기지 않는다(결과는 그대로 PENDING)."""
         self._actions = actions
         self._services = services
         self._pending_repo = pending_repo
         self._completed_repo = completed_repo
         self._requester_scope = requester_scope or _no_scope
+        self._followup_repo = followup_repo
 
     def query(self, action: str, params: dict, requester_id: str):
         """조회형. 승인 없이 바로 실행.
@@ -181,14 +189,46 @@ class OrchestrationService:
                 )
                 request.status = PendingStatus.FAILED
             else:
-                result = ActionResult(success=True, value=value)
-                request.status = PendingStatus.EXECUTED
+                if isinstance(value, InProgress):
+                    # 실행은 했지만 결과가 아직 확정되지 않음(D2) — 성공도 실패도 아닌 "처리 중"
+                    result = ActionResult(success=False, value=value.value, status=ResultStatus.PENDING)
+                    request.status = PendingStatus.PROCESSING
+                    if self._followup_repo is not None:
+                        self._followup_repo.save(
+                            Followup(
+                                request_id=request.request_id,
+                                thread_id=request.thread_id,
+                                requester_id=request.requester_id,
+                                check_action=value.check_action,
+                                check_params=value.check_params,
+                            )
+                        )
+                else:
+                    result = ActionResult(success=True, value=value)
+                    request.status = PendingStatus.EXECUTED
 
         request.result = result
         request.resolved_at = datetime.now()
         self._pending_repo.save(request)
         self._completed_repo.save(request)
         return result
+
+    @property
+    def followup_repository(self) -> FollowupRepository | None:
+        """처리 중 결과의 확인 거리 저장소(없으면 None) — FollowupService 를 만들 때 쓴다."""
+        return self._followup_repo
+
+    def resolve_in_progress(self, request_id: str, result: ActionResult) -> PendingRequest | None:
+        """처리 중(PROCESSING)이던 요청이 확정되면(후속 확인 — followups.FollowupService) 끝난 요청 기록을
+        EXECUTED · FAILED 와 확정 결과로 바꾼다. 이미 확정됐거나 없으면 그대로(None)."""
+        request = self._completed_repo.find_by_request_id(request_id)
+        if request is None or request.status is not PendingStatus.PROCESSING:
+            return None
+        request.status = PendingStatus.EXECUTED if result.success else PendingStatus.FAILED
+        request.result = result
+        request.resolved_at = datetime.now()
+        self._completed_repo.save(request)
+        return request
 
     def reject(self, request_id: str) -> PendingRequest:
         """사용자가 거절 — status=REJECTED로 바꾸고 completed_repo에도 기록(거절도 종결이라

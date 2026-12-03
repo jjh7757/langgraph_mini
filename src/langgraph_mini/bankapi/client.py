@@ -56,8 +56,22 @@ class BankClient:
         response = self._send("GET", path, params=params, headers=_auth(credentials.token))
         return self._data(response)
 
-    def execute(self, method: str, path: str, json: dict[str, Any] | None = None) -> Any:
-        """상태를 바꾸는 호출(POST · PATCH). 토큰 · 멱등 키를 먼저 확인하고 보낸다."""
+    def query_post(self, path: str, json: dict[str, Any]) -> Any:
+        """상태를 바꾸지 않는 POST 조회(다른 은행 받는 사람 조회 /v1/interbank/inquiry). 멱등 키 없이, 토큰만."""
+        credentials = current_credentials()
+        response = self._send("POST", path, json=json, headers=_auth(credentials.token))
+        return self._data(response)
+
+    def execute(
+        self,
+        method: str,
+        path: str,
+        json: dict[str, Any] | None = None,
+        *,
+        timeout: httpx.Timeout | float | None = None,
+    ) -> Any:
+        """상태를 바꾸는 호출(POST · PATCH). 토큰 · 멱등 키를 먼저 확인하고 보낸다.
+        timeout: 이 호출만 길게(다른 은행 이체는 은행이 허브를 부른 뒤 답한다). 생략하면 클라이언트 기본값."""
         credentials = current_credentials()
         key = next_idempotency_key()
         if key is None:
@@ -66,7 +80,8 @@ class BankClient:
                 "실행형 은행 호출은 승인된 요청(OrchestrationService.approve) 안에서만 보낼 수 있습니다.",
             )
         headers = {**_auth(credentials.token), "Idempotency-Key": key}
-        response = self._send(method, path, json=json, headers=headers)
+        extra = {} if timeout is None else {"timeout": timeout}
+        response = self._send(method, path, json=json, headers=headers, **extra)
         return self._data(response)
 
     # ── 내부 ──
