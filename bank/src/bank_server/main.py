@@ -8,6 +8,7 @@ from bank_server.core.database import engine
 from bank_server.core.exception_handlers import register_exception_handlers
 from bank_server.core.responses import SuccessResponse, error_responses
 from bank_server.domains.accounts.router import router as account_router
+from bank_server.domains.admin.router import router as admin_router
 from bank_server.domains.bills.router import router as bill_router
 from bank_server.domains.cards.router import reissue_router
 from bank_server.domains.cards.router import router as card_router
@@ -53,6 +54,7 @@ def create_app(*, enable_test_endpoints: bool | None = None) -> FastAPI:
         reissue_router,
         bill_router,
         interbank_router,
+        admin_router,  # 운영자 추적(5단계) — 관리자 토큰(BANK_ADMIN_TOKEN)이 없으면 늘 403
     ):
         v1.include_router(r)
     if enable_test_endpoints:

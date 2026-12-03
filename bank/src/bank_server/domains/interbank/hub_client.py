@@ -5,6 +5,7 @@
 """
 
 import logging
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -25,6 +26,9 @@ class HubReply:
     body: dict[str, Any] = field(default_factory=dict)
     verified: bool = True
     error: str | None = None  # 응답을 못 받은 이유(로그 · 메시지용)
+    # 이 호출의 원문(5단계 운영자 추적 — SPEC 2.5 권장 보관): 서명된 요청 헤더 · 본문, 응답 상태 · 헤더 · 본문.
+    # X-Api-Key 는 가린다. 다른 은행 이체 호출만 service 가 DB 에 남긴다.
+    exchange: dict[str, Any] | None = None
 
     @property
     def trusted(self) -> bool:
@@ -94,12 +98,26 @@ class HubClient:
             "Content-Type": "application/json",
             **signed,
         }
+        exchange: dict[str, Any] = {
+            "method": method,
+            "path": path,
+            "request_headers": {**headers, "X-Api-Key": mask_secret(cfg.api_key)},
+            "request_body": body.decode("utf-8", errors="replace"),
+        }
+        started = time.perf_counter()
         try:
             async with httpx.AsyncClient(base_url=cfg.url, timeout=cfg.timeout, transport=self._transport) as client:
                 res = await client.request(method, path, content=body, headers=headers)
         except httpx.HTTPError as exc:  # 연결 오류 · 타임아웃: 결과를 모른다
             logger.warning("허브 호출 실패 %s %s: %s", method, path, type(exc).__name__)
-            return HubReply(None, {}, error=type(exc).__name__)
+            exchange.update(error=type(exc).__name__, elapsed_ms=round((time.perf_counter() - started) * 1000))
+            return HubReply(None, {}, error=type(exc).__name__, exchange=exchange)
+        exchange.update(
+            response_status=res.status_code,
+            response_headers={k: v for k, v in res.headers.items() if k.lower() in _KEPT_RESPONSE_HEADERS},
+            response_body=res.content.decode("utf-8", errors="replace"),
+            elapsed_ms=round((time.perf_counter() - started) * 1000),
+        )
         try:
             data = res.json()
         except ValueError:
@@ -118,10 +136,20 @@ class HubClient:
             )
             if not verified:
                 logger.warning("허브 응답 서명 검증 실패 %s %s (본문을 믿지 않음)", method, path)
-        return HubReply(res.status_code, data, verified)
+        exchange["verified"] = verified
+        return HubReply(res.status_code, data, verified, exchange=exchange)
 
 
 hub = HubClient()
+
+_KEPT_RESPONSE_HEADERS = {"content-type", "x-response-timestamp", "x-response-signature", "x-signature-alg", "date"}
+
+
+def mask_secret(value: str | None) -> str:
+    """비밀 값 가리기 — 앞 4자만 남긴다(어느 키였는지 맞춰 볼 수 있게, 값은 알 수 없게)."""
+    if not value:
+        return ""
+    return value[:4] + "…(가림)"
 
 
 def transfer_outcome(reply: HubReply) -> tuple[str | None, str | None, str | None, str | None]:

@@ -120,6 +120,22 @@ demo-acc-2 `901-0001-02`, demo-acc-3 `901-0002-01`, demo-acc-4 `901-0003-01`, (S
 | `INTERBANK_NOT_CONFIGURED` | 503 | 허브 연결 설정(아래 "허브에 연결하기")이 없음 |
 | `INTERBANK_TRANSFER_NOT_FOUND` / `INTERBANK_TRANSFER_FORBIDDEN` | 404 / 403 | 다른 은행 이체 조회 |
 
+| `ADMIN_TOKEN_REQUIRED` / `ADMIN_TOKEN_INVALID` | 401 / 403 | 관리자 API — 토큰 헤더 없음 / 틀림 · 서버에 `BANK_ADMIN_TOKEN` 없음 |
+| `TRACE_NOT_FOUND` | 404 | 관리자 추적 — 그 키로 남은 기록 없음 |
+
+### 운영자 추적 API(5단계, 설계서 D5)
+
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/v1/admin/trace/{idempotency_key}` | 헤더 `X-Admin-Token`(= `BANK_ADMIN_TOKEN`, 사용자 JWT 와 따로). 그 키의 멱등 기록(요청 해시 · 저장된 응답), 응답이 가리키는 같은 은행 이체 행 · 거래 내역, 그 키로 만든 다른 은행 이체 행 · **상태 변화**(`interbank_status_events`) · **허브 호출 원문**(`interbank_hub_exchanges` — 서명된 요청 헤더 · 본문, 응답 상태 · 서명 헤더 · 본문, 서명 검증 결과, `X-Api-Key` 는 앞 4자만), 중간 계정 지금 잔액 |
+
+- 토큰 헤더가 없으면 401, 틀리거나 서버에 `BANK_ADMIN_TOKEN` 이 없으면 403(꺼짐). 읽기만 한다.
+- 허브 호출 원문은 다른 은행 이체에 관한 호출(`POST /v1/transfers` · `GET /v1/transfers/{id}`)만 남긴다(SPEC 2.5 권장 ·
+  체크리스트). 남긴 본문 · 헤더로 요청 서명(은행 공개키) · 응답 서명(허브 공개키)을 다시 검증할 수 있다
+  (`bank/tests/test_admin_trace.py`). 수취 조회는 돈과 무관해 남기지 않는다. 보관 실패는 이체 처리를 막지 않는다(로그만).
+- 에이전트 웹의 운영자 화면(`/ops/trace`, 루트 README)이 이 API 와 허브 관리자 API 를 한 화면으로 잇는다.
+- 마이그레이션 `0003_trace`(표 두 개).
+
 ### 시험 전용 엔드포인트(기본 꺼짐)
 
 `BANK_ENABLE_TEST_ENDPOINTS=1` 일 때만 붙는다(`main.create_app`). **인증 없이 DB 전체를 지우므로 운영에서는 절대

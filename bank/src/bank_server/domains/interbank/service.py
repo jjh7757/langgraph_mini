@@ -51,7 +51,9 @@ from bank_server.domains.interbank.hub_client import HubNotConfigured, HubReply,
 from bank_server.domains.interbank.models import (
     OPEN_STATUSES,
     SUSPENSE_CODE,
+    InterbankHubExchange,
     InterbankStatus,
+    InterbankStatusEvent,
     InterbankTransfer,
     InternalAccount,
 )
@@ -77,6 +79,11 @@ class ServiceUnavailableException(ApiException):
 class BadGatewayException(ApiException):
     def __init__(self, message: str, *, code: str) -> None:
         super().__init__(status_code=502, code=code, message=message)
+
+
+def _event(transfer_id: str, before: str | None, after: InterbankStatus, reason: str) -> InterbankStatusEvent:
+    """상태 변화 한 줄(운영자 추적). 상태를 바꾸는 같은 트랜잭션에 넣는다."""
+    return InterbankStatusEvent(transfer_id=transfer_id, from_status=before, to_status=after.name, reason=reason[:300])
 
 
 def _now() -> datetime:
@@ -269,6 +276,7 @@ class InterbankService:
             needs_review=False,
         )
         db.add(transfer)
+        db.add(_event(transfer.transfer_id, None, InterbankStatus.SENDING, "출금 커밋(사용자 계좌 → 중간 계정), 허브에 보내기 전"))
         db.add(
             Transaction(
                 account_id=account.account_id,
@@ -339,6 +347,7 @@ class InterbankService:
             except HubNotConfigured:
                 reply = HubReply(None, error="HubNotConfigured")
                 break
+            await self.record_exchange(transfer_id, reply)
             if await self._settle(transfer_id, reply):
                 return
             retry_now = (reply.status is not None and reply.status >= 500) or (
@@ -359,6 +368,31 @@ class InterbankService:
             return True
         return False
 
+    async def record_exchange(self, transfer_id: str, reply: HubReply) -> None:
+        """허브 호출 원문 보관(5단계 운영자 추적). 기록에 실패해도 이체 처리는 계속한다(로그만)."""
+        ex = reply.exchange
+        if not ex:
+            return
+        try:
+            async with SessionLocal() as db, db.begin():
+                db.add(
+                    InterbankHubExchange(
+                        transfer_id=transfer_id,
+                        method=ex["method"],
+                        path=ex["path"],
+                        request_headers=ex.get("request_headers") or {},
+                        request_body=ex.get("request_body") or "",
+                        response_status=ex.get("response_status"),
+                        response_headers=ex.get("response_headers") or {},
+                        response_body=ex.get("response_body") or "",
+                        verified=ex.get("verified"),
+                        error=(ex.get("error") or None),
+                        elapsed_ms=ex.get("elapsed_ms"),
+                    )
+                )
+        except Exception:  # noqa: BLE001 — 보관 실패가 돈 처리를 막지 않게
+            logger.exception("허브 호출 원문 보관 실패 %s", transfer_id)
+
     async def _count_attempt(self, transfer_id: str) -> None:
         async with SessionLocal() as db, db.begin():
             await db.execute(
@@ -375,6 +409,8 @@ class InterbankService:
             if transfer is None or not InterbankStatus[transfer.status].is_open:
                 return  # 이미 마무리됨(요청 · 워커가 겹침) — 두 번 차감하지 않는다
             suspense.balance -= transfer.amount
+            db.add(_event(transfer_id, transfer.status, InterbankStatus.COMPLETED,
+                          f"허브 COMPLETED(예금주 {holder_name or '-'}) — 중간 계정 차감"))
             transfer.status = InterbankStatus.COMPLETED.name
             transfer.holder_name = holder_name or transfer.holder_name
             transfer.finished_at = _now()
@@ -395,6 +431,8 @@ class InterbankService:
                 return  # 이미 마무리됨 — 두 번 되돌리지 않는다
             suspense.balance -= row.amount
             account.balance += row.amount
+            db.add(_event(transfer_id, row.status, InterbankStatus.FAILED,
+                          f"허브 FAILED {fail_code}: {fail_message} — 중간 계정 → 사용자 계좌 되돌림"))
             row.status = InterbankStatus.FAILED.name
             row.fail_code = fail_code[:40]
             row.fail_message = fail_message[:300]
@@ -420,6 +458,10 @@ class InterbankService:
             row = await self._lock_transfer(db, transfer_id)
             if row is None or not InterbankStatus[row.status].is_open:
                 return
+            if row.status != InterbankStatus.PENDING.name:
+                why = reply.body.get("status") or reply.body.get("error") or reply.error or ""
+                db.add(_event(transfer_id, row.status, InterbankStatus.PENDING,
+                              f"결과 모름 — 허브 응답 {reply.status if reply.status is not None else '없음'} {why}".strip()))
             row.status = InterbankStatus.PENDING.name
             created = row.created_at if row.created_at.tzinfo else row.created_at.replace(tzinfo=UTC)
             if now - created > timedelta(seconds=settings.interbank_review_after_seconds):
@@ -443,6 +485,7 @@ class InterbankService:
             reply = await hub.call("GET", f"/v1/transfers/{transfer_id}")
         except HubNotConfigured:
             return
+        await self.record_exchange(transfer_id, reply)
         if await self._settle(transfer_id, reply):
             return
         if reply.trusted and reply.status == 404 and reply.body.get("error") == "TRANSFER_NOT_FOUND":

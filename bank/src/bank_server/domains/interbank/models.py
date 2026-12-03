@@ -12,7 +12,8 @@
 from datetime import datetime
 from enum import Enum
 
-from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, func
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from bank_server.core.database import Base
@@ -99,5 +100,50 @@ class InterbankReceived(Base):
     memo: Mapped[str] = mapped_column(String(100), nullable=False, default="")
     holder_name: Mapped[str] = mapped_column(String(50), nullable=False)
     received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+# ── 5단계: 운영자 추적(D5) ────────────────────────────────────────────────
+
+
+class InterbankStatusEvent(Base):
+    """다른 은행 이체 상태 변화 한 줄(없음 → 보내는 중 → 처리 중 → 완료/실패). 상태를 바꾸는 트랜잭션 안에서 쓴다."""
+
+    __tablename__ = "interbank_status_events"
+    __table_args__ = (Index("ix_interbank_status_events_transfer", "transfer_id", "event_id"),)
+
+    event_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    transfer_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    from_status: Mapped[str | None] = mapped_column(String(10))
+    to_status: Mapped[str] = mapped_column(String(10), nullable=False)
+    reason: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class InterbankHubExchange(Base):
+    """다른 은행 이체에 관한 허브 호출 한 번의 원문(SPEC 2.5 권장 — 서명된 요청 · 응답 보관).
+
+    요청 본문 · 서명 헤더, 응답 상태 · 본문 · 응답 서명 헤더를 바이트 그대로(UTF-8 글) 남긴다. 서명은 이 글로 다시
+    검증할 수 있다. 비밀(X-Api-Key)은 남기지 않는다(앞 4자 + 가림). 수취 조회(3.2)는 남기지 않는다(돈과 무관)."""
+
+    __tablename__ = "interbank_hub_exchanges"
+    __table_args__ = (Index("ix_interbank_hub_exchanges_transfer", "transfer_id", "exchange_id"),)
+
+    exchange_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    transfer_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    method: Mapped[str] = mapped_column(String(10), nullable=False)
+    path: Mapped[str] = mapped_column(String(200), nullable=False)
+    request_headers: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    request_body: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    response_status: Mapped[int | None] = mapped_column(Integer)
+    response_headers: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    response_body: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    verified: Mapped[bool | None] = mapped_column(Boolean)
+    error: Mapped[str | None] = mapped_column(String(100))
+    elapsed_ms: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
