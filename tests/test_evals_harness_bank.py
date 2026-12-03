@@ -18,6 +18,13 @@ from evals.harness import build_bank_env, make_target, snapshot  # noqa: E402
 from langgraph_mini.agent.confirmation import ConfirmationDecision  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _receipt_off(monkeypatch):
+    # 이 파일은 두 백엔드에서 LLM 답 · 도구 호출 · 상태가 같은지 본다. 영수증(기본 on)의 실패 사유는 각 백엔드의
+    # 오류 문구를 그대로 옮기므로(메모리 백엔드는 짧음) 비교에서 뺀다 — 영수증 자체는 tests/test_receipt.py.
+    monkeypatch.setenv("LANGGRAPH_MINI_RECEIPT", "off")
+
+
 class _ScriptedLLM:
     def __init__(self, responses):
         self._responses = list(responses)

@@ -47,7 +47,7 @@ BANK_BASE_URL=http://127.0.0.1:8001 uv run --group eval python -m evals.run_eval
   받은 입금까지 비었는지 확인한다(아니면 오류).
 - 여러 차례 사례(`inputs.turns`): 첫 답 → 후속 메시지(`[후속 안내] …`)가 올 때까지 기다림(`wait_followup` 초) → 다음
   질문. 처리 중으로 끝난 실행은 사례 끝에 확정까지 기다린다(`EVAL_FOLLOWUP_TIMEOUT`, 기본 90초).
-- `--receipt on|off` = `LANGGRAPH_MINI_RECEIPT`(기본 off). 켜면 실행형 도구가 끝난 차례의 답 끝에
+- `--receipt on|off` = `LANGGRAPH_MINI_RECEIPT`(기본 on). 켜면 실행형 도구가 끝난 차례의 답 끝에
   `[처리 결과] 다른 은행 이체 · demo-acc-1 → 902은행 110-123-0001 김철수 · 50,000원 · 완료` 같은 영수증을 붙인다
   (`src/langgraph_mini/agent/receipt.py` — CLI · 웹과 같은 함수). 하네스는 `answer`(보인 답, 영수증 포함)와
   `llm_answer`(LLM 문장만)를 둘 다 남긴다. `answer_correct` 는 `answer` 를, `answer_correct_llm` 은 `llm_answer` 를 채점한다

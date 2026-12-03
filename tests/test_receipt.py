@@ -98,7 +98,7 @@ def test_compose_reply_and_switch(monkeypatch):
     assert compose_reply("보냈어요.", ["[처리 결과] A"]) == "보냈어요.\n\n[처리 결과] A"
     assert compose_reply("", ["[처리 결과] A", "[처리 결과] B"]) == "[처리 결과] A\n[처리 결과] B"  # 빈 답이면 영수증만
     monkeypatch.delenv(RECEIPT_ENV, raising=False)
-    assert receipt_enabled() is False  # 기본 off
+    assert receipt_enabled() is True  # 기본 on(4단계 비교 뒤)
     monkeypatch.setenv(RECEIPT_ENV, "on")
     assert receipt_enabled() is True
     monkeypatch.setenv(RECEIPT_ENV, "off")

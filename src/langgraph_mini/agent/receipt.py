@@ -5,7 +5,7 @@
 (2) 실행은 끝났는데 최종 답변이 빈 문자열 — 을 사례별로 덧대지 않고 구조 하나로 다룬다. 영수증의 원천은 은행 ·
 Orchestration 이 돌려준 결과(끝난 요청 기록)이고 LLM 문장과 따로 만든다. LLM 답변이 비어도 영수증은 나간다.
 
-설정: LANGGRAPH_MINI_RECEIPT=on|off(기본 off). CLI(cli.py) · 웹(api/app.py) · 평가 하네스(evals/harness.py)가
+설정: LANGGRAPH_MINI_RECEIPT=on|off(기본 on — 4단계 golden set 비교 뒤, 평가/metrics.md 2절). CLI(cli.py) · 웹(api/app.py) · 평가 하네스(evals/harness.py)가
 모두 TurnReceipts 를 쓴다 — 한 "차례"(사용자 말 하나 → 승인 대기들을 거쳐 최종 답변까지)를 시작할 때 끝난 요청
 목록을 기억해 두고, 최종 답변을 낼 때 그 사이 새로 끝난 요청마다 영수증 한 줄을 만든다.
 
@@ -46,7 +46,7 @@ _ACTION_NAMES = {
 
 
 def receipt_enabled(environ=None) -> bool:
-    return (environ if environ is not None else os.environ).get(RECEIPT_ENV, "off").strip().lower() in _ON
+    return (environ if environ is not None else os.environ).get(RECEIPT_ENV, "on").strip().lower() in _ON
 
 
 def _get(obj, name, default=None):

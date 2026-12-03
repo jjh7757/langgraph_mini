@@ -7,7 +7,7 @@
     uv run --group eval python -m evals.run_eval --local               # LangSmith 없이 콘솔에만 출력
     uv run --group eval python -m evals.run_eval --backend bank        # 은행 서버(BANK_BASE_URL)로
     uv run --group eval python -m evals.run_eval --backend bank --hub-stack   # 로컬 허브 + SimBank + 은행을 띄워서
-    uv run --group eval python -m evals.run_eval ... --receipt on      # 확정 결과 영수증을 붙여서(기본 off)
+    uv run --group eval python -m evals.run_eval ... --receipt on      # 확정 결과 영수증을 붙여서(기본 on)
 
 --backend memory(기본)는 에이전트 안의 도메인 코드(통합 전), bank 는 은행 A 서버 HTTP API(통합 후).
 bank 는 BANK_BASE_URL 의 은행이 BANK_ENABLE_TEST_ENDPOINTS=1 로 떠 있어야 하고(사례마다 reset → 실행 →
@@ -282,7 +282,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--receipt",
         choices=["on", "off"],
-        help="확정 결과 영수증(LANGGRAPH_MINI_RECEIPT). 생략하면 환경 변수(기본 off)",
+        help="확정 결과 영수증(LANGGRAPH_MINI_RECEIPT). 생략하면 환경 변수(기본 on)",
     )
     args = parser.parse_args(argv)
     if args.receipt:
