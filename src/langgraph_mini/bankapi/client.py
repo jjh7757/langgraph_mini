@@ -7,6 +7,8 @@
 - 네트워크 오류 · 타임아웃 · 5xx 는 **같은 키로** 최대 max_retries 번 다시 보낸다(짧은 대기). 은행이 같은
   키의 처음 결과를 돌려주므로 두 번 실행되지 않는다. 4xx 는 다시 보내지 않는다. 조회(GET)는 키 없이.
 - 실패 응답은 mapping.exception_for 로 기존 도메인 예외(또는 BankApiError)로 바꿔 던진다.
+- 실행형 호출을 보냈는데 결과를 모르면(재시도 끝까지 연결 끊김 · 이유 없는 5xx, 같은 키 처리 중) BankOutcomeUnknownError
+  (6단계 — Orchestration 이 처리 중으로 두고 같은 키로 다시 물어 확정. 같은 은행 이체 · 납부 · 카드 등 모든 실행형).
 """
 
 import time
@@ -16,7 +18,7 @@ from typing import Any
 import httpx
 
 from ..orchestration.call_context import next_idempotency_key
-from .errors import BankApiError
+from .errors import BankApiError, BankOutcomeUnknownError, is_outcome_unknown
 from .mapping import exception_for
 from .session import current_credentials
 
@@ -81,8 +83,15 @@ class BankClient:
             )
         headers = {**_auth(credentials.token), "Idempotency-Key": key}
         extra = {} if timeout is None else {"timeout": timeout}
-        response = self._send(method, path, json=json, headers=headers, **extra)
-        return self._data(response)
+        try:
+            response = self._send(method, path, json=json, headers=headers, **extra)
+            return self._data(response)
+        except BankApiError as exc:
+            # 6단계: 보냈는데 결과를 모르면(연결 끊김 · 이유 없는 5xx · 같은 키 처리 중) 실패가 아니라 "결과 모름" —
+            # Orchestration 이 처리 중으로 두고 같은 키로 다시 묻는다. 모든 실행형 호출이 이 한 곳을 지난다.
+            if isinstance(exc, BankOutcomeUnknownError) or not is_outcome_unknown(exc):
+                raise
+            raise BankOutcomeUnknownError(exc.code, exc.message, exc.status_code) from exc
 
     # ── 내부 ──
     def _send(self, method: str, path: str, **kwargs) -> httpx.Response:

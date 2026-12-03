@@ -10,6 +10,7 @@ import contextlib
 import logging
 from collections.abc import Callable
 from contextlib import AbstractContextManager
+from dataclasses import replace
 from datetime import datetime
 
 from .actions import ActionSpec, Services
@@ -22,10 +23,13 @@ from .domain import (
     IdempotencyConflictError,
     InProgress,
     MissingParamsError,
+    OutcomeUnknownError,
     PendingRequest,
     PendingRequestNotFoundError,
     PendingRequestNotPendingError,
     PendingStatus,
+    RECHECK_ACTION,
+    Rechecked,
     ResultStatus,
 )
 from .followups import Followup, FollowupRepository
@@ -252,6 +256,9 @@ class OrchestrationService:
             try:
                 with bind_request_id(request.request_id), self._requester_scope(request.requester_id):
                     value = spec.execute(request.params, self._services)
+            except OutcomeUnknownError as exc:
+                # 6단계: 보냈는데 결과를 모름 — 실패로 단정하지 않고 처리 중(같은 키로 다시 물어 확정 — recheck)
+                result = self._outcome_unknown(request, exc)
             except Exception as exc:  # noqa: BLE001 — 의도적으로 넓게 잡음(위 docstring 참고)
                 result = ActionResult(
                     success=False, error_type=type(exc).__name__, error_message=str(exc)
@@ -282,6 +289,55 @@ class OrchestrationService:
         self._completed_repo.save(request)
         self.note_event(request_id, "result", **_result_fields(result), request_status=request.status.value)
         return result
+
+    def _outcome_unknown(self, request: PendingRequest, exc: Exception) -> ActionResult:
+        """실행형 호출의 결과를 모를 때(OutcomeUnknownError, 6단계) — 처리 중(PROCESSING)으로 두고 후속 확인 거리(RECHECK_ACTION:
+        같은 request_id 로 같은 실행을 다시 — 은행은 같은 Idempotency-Key 면 처음 결과를 돌려주고, 처음 요청이 은행에 닿지
+        않았으면 그때 한 번 실행한다)를 남긴다. 액션마다 따로 두지 않는 공통 경로다(다른 은행 이체는 서비스가 먼저
+        InProgress 로 바꿔 아래 InProgress 경로로 온다 — 4단계)."""
+        request.status = PendingStatus.PROCESSING
+        if self._followup_repo is not None:
+            self._followup_repo.save(
+                Followup(
+                    request_id=request.request_id,
+                    thread_id=request.thread_id,
+                    requester_id=request.requester_id,
+                    check_action=RECHECK_ACTION,
+                    check_params={"request_id": request.request_id},
+                )
+            )
+        return ActionResult(
+            success=False,
+            status=ResultStatus.PENDING,
+            error_type=type(exc).__name__,
+            error_message=f"은행의 답을 받지 못해 결과를 아직 모릅니다({exc}). 같은 요청 번호로 다시 확인합니다.",
+        )
+
+    def recheck(self, request_id: str) -> Rechecked:
+        """결과 모름으로 처리 중인 요청을 같은 request_id(= Idempotency-Key)로 다시 실행해 확정을 본다(후속 확인 — followups).
+        - 값이 오면 확정 성공(은행이 처음 결과를 돌려줬거나, 처음 요청이 닿지 않았던 것을 지금 한 번 실행)
+        - 업무 오류(잔액 부족 등)면 확정 실패 — 은행이 그 키로 실행하지 않았다는 답
+        - 또 결과를 모르거나 아직 처리 중(InProgress)이면 아직 아님(다음 확인 때 다시)
+        처리 중인 요청이 아니면(이미 확정 · 없음) 확정으로 보지 않는다."""
+        request = self._completed_repo.find_by_request_id(request_id)
+        if request is None or request.status is not PendingStatus.PROCESSING:
+            return Rechecked(is_final=False)
+        spec = self._get_spec(request.action)
+        try:
+            with bind_request_id(request.request_id), self._requester_scope(request.requester_id):
+                value = spec.execute(request.params, self._services)
+        except OutcomeUnknownError:
+            return Rechecked(is_final=False)
+        except Exception as exc:  # noqa: BLE001 — approve 와 같은 구조화
+            result = ActionResult(success=False, error_type=type(exc).__name__, error_message=str(exc))
+        else:
+            if isinstance(value, InProgress):
+                return Rechecked(is_final=False)
+            result = ActionResult(success=True, value=value)
+        from .sentences import followup_line
+
+        done = replace(request, result=result)  # 문장은 확정 결과 값으로
+        return Rechecked(is_final=True, result=result, message=followup_line(done, result))
 
     @property
     def followup_repository(self) -> FollowupRepository | None:

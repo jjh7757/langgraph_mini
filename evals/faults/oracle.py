@@ -82,7 +82,9 @@ def parse_recovery_text(text: str) -> dict:
 
 
 def parse_followup_text(text: str) -> dict:
-    m = re.search(r"보낸 ([\d,]+)원", text)
+    """후속 메시지 → {status, amount}. 다른 은행 이체("…께 보낸 50,000원 이체가 …") · 6단계 공통 경로("앞서 처리 중이던
+    요청(계좌 이체 · … · 38,000원)이 …" — orchestration/sentences.followup_line) 둘 다."""
+    m = re.search(r"보낸 ([\d,]+)원", text) or re.search(r"(?<![\w-])(\d[\d,]*)원", text)
     amount = int(m.group(1).replace(",", "")) if m else None
     if "완료되었습니다" in text:
         return {"status": COMPLETED, "amount": amount, "value_status": "완료"}

@@ -33,6 +33,7 @@ FAULT_NAMES = {
     5: "받는 은행이 입금 없이 완료라고 답함",
     6: "같은 계좌에서 동시에 이체 10건",
     7: "승인 뒤 LLM 이 인자를 바꿔 다시 호출",
+    8: "은행 A 가 같은 은행 이체 커밋 뒤 응답 전에 죽음(장애 3 의 같은 은행 판)",
 }
 SIM = "902"
 FOLLOWUP_WAIT = 60.0
@@ -465,4 +466,35 @@ def fault7(ctx, rep: int) -> RepRecord:
     return env.rec
 
 
-FAULTS = {1: fault1, 2: fault2, 3: fault3, 4: fault4, 5: fault5, 6: fault6, 7: fault7}
+# ── 8. 은행 A 가 같은 은행 이체를 커밋한 뒤 응답 전에 죽음(6단계 — 장애 3 의 같은 은행 판) ────────────────────
+
+
+def fault8(ctx, rep: int) -> RepRecord:
+    """장애 3 과 같은 '죽는 은행 A'(BANK_TEST_CRASH_AFTER_DEBIT=1)에 붙어 같은 은행 이체를 승인 → 은행이 이체 · 멱등 키 행을
+    커밋한 직후 · 응답 전에 os._exit → 에이전트의 재시도는 연결 거절(결과 모름). 설계를 적용한 판은 처리 중으로 두고
+    다시 뜬 은행 A(주 프로세스, 같은 DB)에 같은 Idempotency-Key 로 다시 물어(orchestration.recheck) 확정한다 — 은행은
+    그 키의 처음 결과(커밋된 이체)를 돌려준다. 설계를 뺀 판은 결과 모름을 실패로 안내한다(돈은 나갔음)."""
+    env = RepEnv(ctx, 8, rep, "crash_after_commit/internal")
+    src = env.account("src", 500_000)
+    to = env.account("dst0", 0)
+    amount = 38_000 + rep
+    crashy = ctx.take_crashy()
+    try:
+        repo = MemoryFollowupRepository()
+        pending, completed = MemoryPendingRepository(), MemoryCompletedRequestRepository()
+        orch = env.orchestration(agent=crashy.agent, pending=pending, completed=completed, followups=repo)
+        call = f"{env.prefix}-t"
+        app, config, result = _start(env, orch, "chat", "internal", call, from_id=src, amount=amount, to=to)
+        rid = env.approve_card(result)
+        result = app.invoke(Command(resume="응 진행해"), config=config)
+        env.record_tool_results(result["messages"], {rid})
+        crashy.wait_dead(env.rec)
+        orch_main = env.orchestration(pending=pending, completed=completed, followups=repo)
+        env.wait_followups(FollowupService(orch_main, repo) if ctx.variant == "safe" else None, repo,
+                           [config["configurable"]["thread_id"]])
+    finally:
+        ctx.give_back_crashy(crashy)
+    return env.rec
+
+
+FAULTS = {1: fault1, 2: fault2, 3: fault3, 4: fault4, 5: fault5, 6: fault6, 7: fault7, 8: fault8}

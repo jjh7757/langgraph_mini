@@ -10,7 +10,8 @@
   3) 받은 메시지는 호출한 쪽(agent/graph.deliver_followups)이 그래프 상태(메시지 기록)에도 붙인다.
 
 확인할 값(value)은 is_final(bool) · final_message() · to_action_result() 를 가진 도메인 객체
-(지금은 interbank.domain.InterbankTransfer).
+(interbank.domain.InterbankTransfer, 그리고 6단계의 domain.Rechecked — 결과 모름(OutcomeUnknownError)으로 처리 중이 된
+모든 실행형 요청을 orchestration.recheck 가 같은 키로 다시 실행해 본 결과).
 
 저장소: Memory(시험) · JSON(CLI — 승인 대기 저장소처럼 data/…/followups.json) · Redis(웹 — 승인 대기와 같은 Redis).
 """
@@ -25,6 +26,7 @@ from typing import Protocol
 
 from .. import json_codec as codec
 from ..json_file_store import JsonFileStore
+from .domain import RECHECK_ACTION
 
 logger = logging.getLogger(__name__)
 
@@ -147,7 +149,10 @@ class FollowupService:
         messages: list[str] = []
         for item in sorted(self._repo.find_waiting(thread_id), key=lambda f: f.created_at):
             try:
-                value = self._orchestration.query(item.check_action, item.check_params, item.requester_id)
+                if item.check_action == RECHECK_ACTION:  # 6단계: 결과 모름 → 같은 키로 다시 실행해 확정(모든 실행형 액션)
+                    value = self._orchestration.recheck(item.request_id)
+                else:
+                    value = self._orchestration.query(item.check_action, item.check_params, item.requester_id)
             except Exception:  # noqa: BLE001 — 확인 실패(은행 연결 등)는 다음 확인 때 다시 본다
                 logger.warning("후속 확인 실패 %s", item.request_id, exc_info=True)
                 continue
