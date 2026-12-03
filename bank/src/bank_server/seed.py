@@ -23,6 +23,7 @@ from bank_server.core.database import Base
 from bank_server.domains.accounts.models import Account, Transaction
 from bank_server.domains.bills.models import Bill
 from bank_server.domains.cards.models import Card, ReissueRequest
+from bank_server.domains.interbank.models import SUSPENSE_CODE, SUSPENSE_NAME, InternalAccount
 from bank_server.domains.users.models import User
 
 SEED_PASSWORD = "demo-pass-1234"  # 시드 사용자 공통 시험용 비밀번호(README 에 적음)
@@ -41,6 +42,14 @@ ACCOUNTS = [
     ("demo-acc-3", "demo-user-2", "김철수", 300_000),
     ("demo-acc-4", "demo-user-3", "이영희", 1_200_000),
 ]
+# 계좌번호(허브 · 다른 은행이 쓰는 식별자, 3단계). alembic 0002 의 SEED_ACCOUNT_NUMBERS 와 같은 값.
+ACCOUNT_NUMBERS = {
+    "demo-acc-1": "901-0001-01",
+    "demo-acc-2": "901-0001-02",
+    "demo-acc-3": "901-0002-01",
+    "demo-acc-4": "901-0003-01",
+    "demo-acc-5": "901-0001-03",
+}
 CARDS = [("demo-card-1", "demo-acc-1", "생활비 체크카드", "CHECK")]
 # 납기는 demo_data.py 처럼 "오늘 + 10일"(시드를 돌린 날 기준, 한국 날짜)
 BILLS = [("demo-bill-1", "demo-user", "전기요금", 45_000, 10)]
@@ -59,9 +68,21 @@ async def seed(engine: AsyncEngine) -> None:
         for account_id, user_id, nickname, balance in ACCOUNTS:
             await conn.execute(
                 insert(Account)
-                .values(account_id=account_id, user_id=user_id, nickname=nickname, balance=balance)
+                .values(
+                    account_id=account_id,
+                    account_number=ACCOUNT_NUMBERS[account_id],
+                    user_id=user_id,
+                    nickname=nickname,
+                    balance=balance,
+                )
                 .on_conflict_do_nothing()
             )
+        # 은행 내부 계정(사용자에게 안 보임): 타행 송금 중간 계정
+        await conn.execute(
+            insert(InternalAccount)
+            .values(code=SUSPENSE_CODE, name=SUSPENSE_NAME, balance=0)
+            .on_conflict_do_nothing()
+        )
         for card_id, account_id, name, kind in CARDS:
             await conn.execute(
                 insert(Card)
@@ -115,7 +136,11 @@ async def _s3(conn: AsyncConnection) -> None:
     """데모 사용자 세 번째 계좌 demo-acc-5 여행 자금 300,000."""
     await conn.execute(
         insert(Account).values(
-            account_id="demo-acc-5", user_id=DEMO_USER, nickname="여행 자금", balance=300_000
+            account_id="demo-acc-5",
+            account_number=ACCOUNT_NUMBERS["demo-acc-5"],
+            user_id=DEMO_USER,
+            nickname="여행 자금",
+            balance=300_000,
         )
     )
 

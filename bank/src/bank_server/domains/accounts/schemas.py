@@ -10,6 +10,7 @@ TransactionTypeName = Literal["TRANSFER_OUT", "TRANSFER_IN", "CARD_PAYMENT", "BI
 
 class AccountResponse(BaseModel):
     account_id: str
+    account_number: str  # 다른 은행에서 이 계좌로 보낼 때 쓰는 번호(3단계)
     nickname: str
     balance: int
     per_transfer_limit: int

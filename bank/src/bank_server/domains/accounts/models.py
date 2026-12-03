@@ -10,6 +10,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -17,6 +18,9 @@ from bank_server.core.database import Base
 
 DEFAULT_PER_TRANSFER_LIMIT = 10_000_000  # 1회 1천만 원
 DEFAULT_DAILY_TRANSFER_LIMIT = 50_000_000  # 1일 5천만 원
+# 계좌번호(허브 · 다른 은행이 쓰는 식별자). 시드 계좌는 seed.py 가 `901-0001-01` 꼴로 정해 넣고,
+# 그 밖(가입 · 시험이 만든 계좌)은 DB 시퀀스로 `901-9xxxxxxx` 를 받는다(마이그레이션 0002).
+ACCOUNT_NUMBER_DEFAULT = text("'901-9' || lpad(nextval('account_number_seq')::text, 7, '0')")
 
 
 class TransactionType(Enum):
@@ -40,6 +44,10 @@ class Account(Base):
     )
 
     account_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    # 허브 · 다른 은행이 부르는 계좌번호(UNIQUE). 내부 식별자 account_id 는 그대로 둔다.
+    account_number: Mapped[str] = mapped_column(
+        String(20), unique=True, nullable=False, server_default=ACCOUNT_NUMBER_DEFAULT
+    )
     user_id: Mapped[str] = mapped_column(ForeignKey("users.user_id"), nullable=False, index=True)
     nickname: Mapped[str] = mapped_column(String(20), nullable=False)
     balance: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
@@ -71,6 +79,8 @@ class Transaction(Base):
     balance_after: Mapped[int] = mapped_column(BigInteger, nullable=False)  # 이 거래 직후 잔액
     counterpart_account_id: Mapped[str | None] = mapped_column(String(64))
     transfer_id: Mapped[str | None] = mapped_column(ForeignKey("transfers.transfer_id"))
+    # 다른 은행 이체(보냄 · 되돌림 · 받음)의 허브 transfer_id. 은행 안 이체는 NULL.
+    interbank_transfer_id: Mapped[str | None] = mapped_column(String(36), index=True)
     card_id: Mapped[str | None] = mapped_column(String(64))
     bill_id: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(
