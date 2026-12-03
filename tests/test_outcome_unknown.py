@@ -145,3 +145,16 @@ def test_explained_4xx_is_still_a_failure_not_pending():
     _, orchestration, _ = _setup([(400, {"error": {"code": "INSUFFICIENT_BALANCE", "message": "잔액이 부족합니다."}})])
     result = _approve(orchestration)
     assert result.status is ResultStatus.FAILED and result.error_type == "InsufficientBalanceError"
+
+
+def test_rest_screen_says_unknown_not_crash(monkeypatch):
+    """화면(REST)의 실행이 결과 모름이면 500 이 아니라 503 "결과를 아직 모릅니다"(두 번 처리되지 않음)."""
+    from fastapi import HTTPException
+
+    from langgraph_mini.api import app as web
+
+    _, orchestration, _ = _setup(["drop"])
+    monkeypatch.setitem(web._state, "orchestration", orchestration)
+    with pytest.raises(HTTPException) as exc:
+        web._run_action("card.lock_temporarily", {"card_id": "card-1"})
+    assert exc.value.status_code == 503 and "결과를 아직 모릅니다" in exc.value.detail
