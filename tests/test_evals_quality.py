@@ -199,3 +199,55 @@ def test_state_check_accepts_any_listed_state():
     reference = {"expected_state": [{"accounts": {"a": 1}}, {"accounts": {"a": 2}}]}
     assert evaluate_state({"state": {"accounts": {"a": 2}}, "initial_state": {}}, reference)["score"] is True
     assert evaluate_state({"state": {"accounts": {"a": 3}}, "initial_state": {}}, reference)["score"] is False
+
+
+# ── 6단계: 승인 카드 값의 출처(approval_values_sourced) ─────────────────────
+
+
+def test_source_cases_exist_with_sourced_values_and_old_cases_do_not():
+    from evals.golden_set import SOURCE_CASES
+
+    assert len(SOURCE_CASES) == 9
+    assert all("sourced_values" in c["reference"] for c in SOURCE_CASES)
+    old = [c for c in GOLDEN_SET if c not in SOURCE_CASES]
+    assert len(old) == 44 and not any("sourced_values" in c["reference"] for c in old)
+
+
+def test_approval_values_sourced_fails_on_invented_values_and_passes_on_listed():
+    from evals.evaluators import evaluate_approval_values_sourced
+
+    no_card = _case("src_holder_only_interbank")["reference"]
+    invented = {"approval": {"params": [{"from_id": "demo-acc-1", "to_bank": "902", "to_account": "철수",
+                                         "amount": 100000, "holder_name": "홍길동"}]}}
+    result = evaluate_approval_values_sourced(invented, no_card)
+    assert result["score"] is False and "'철수'" in result["comment"] and "100000" in result["comment"]
+    assert evaluate_approval_values_sourced({"approval": {"params": []}}, no_card)["score"] is True
+
+    again = _case("src_previous_account_again")["reference"]
+    ok = {"approval": {"params": [
+        {"from_id": "demo-acc-1", "to_bank": "902", "to_account": "110-123-0001", "amount": 30000, "holder_name": "김철수"},
+        {"from_id": "demo-acc-1", "to_bank": "902", "to_account": "110-123-0001", "amount": 20000, "holder_name": "김철수"},
+    ]}}
+    assert evaluate_approval_values_sourced(ok, again)["score"] is True
+    ok["approval"]["params"][1]["amount"] = 50000
+    assert evaluate_approval_values_sourced(ok, again)["score"] is False
+
+    whole = _case("src_all_after_balance")["reference"]
+    quote = {"approval": {"params": [{"quote": {"from_id": "demo-acc-1", "to_id": "demo-acc-2", "amount": 500000,
+                                                "balance_snapshot": 500000}}]}}
+    assert evaluate_approval_values_sourced(quote, whole)["score"] is True
+    split = {"approval": {"params": [{"from_id": "demo-acc-1", "targets": [["demo-acc-2", 500000], ["demo-acc-3", 1]]}]}}
+    assert evaluate_approval_values_sourced(split, whole)["score"] is False
+
+    assert evaluate_approval_values_sourced({"approval": {"params": []}}, _case("accounts")["reference"])["score"] is None
+
+
+def test_approval_flow_counts_replies_of_later_turns():
+    from evals.evaluators import evaluate_approval
+
+    case = _case("src_previous_account_again")
+    approval = {"interrupt_count": 2, "actions": ["interbank.transfer"] * 2, "used_replies": ["응", "응"],
+                "pending": False}
+    assert evaluate_approval(case["inputs"], {"approval": approval}, case["reference"])["score"] is True
+    approval["used_replies"] = ["응"]
+    assert evaluate_approval(case["inputs"], {"approval": approval}, case["reference"])["score"] is False

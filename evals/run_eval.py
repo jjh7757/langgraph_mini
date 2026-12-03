@@ -54,8 +54,9 @@ SCORE_KEYS = [
     "final_answer_nonempty",
     "terms_no_bank_calls",
     "terms_grounded",
+    "approval_values_sourced",
 ]
-OPTIONAL_KEYS = {"answer_correct_llm", "terms_no_bank_calls", "terms_grounded"}  # 해당 사례에만 있는 키
+OPTIONAL_KEYS = {"answer_correct_llm", "terms_no_bank_calls", "terms_grounded", "approval_values_sourced"}  # 해당 사례에만 있는 키
 NUMERIC_KEYS = {"latency_seconds"}  # 점수가 값(초) — 통과 · 실패로 세지 않고 quality_summary 가 요약
 
 
