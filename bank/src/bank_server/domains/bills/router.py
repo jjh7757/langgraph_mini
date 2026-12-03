@@ -34,6 +34,14 @@ async def get_bills(
     return SuccessResponse[list[BillResponse]](data=data)
 
 
+@router.get("/{bill_id}", response_model=SuccessResponse[BillResponse])
+async def get_bill(bill_id: str, current_user: CurrentUser, db: Db):
+    """청구서 한 건. 2단계에서 에이전트의 승인 전 소유권 확인(404 · 403)용으로 더함."""
+    return SuccessResponse[BillResponse](
+        data=await bill_service.get_bill(db, bill_id, current_user.user_id)
+    )
+
+
 # pay-all 을 {bill_id}/pay 보다 먼저 둘 필요는 없지만(경로 모양이 다름) 읽기 쉽게 위에 둔다.
 @router.post(
     "/pay-all",

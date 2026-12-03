@@ -46,6 +46,11 @@ class BillService:
         bills = await bill_repository.find_by_user_id(db, user_id, status)
         return [BillResponse.from_model(b) for b in bills]
 
+    async def get_bill(self, db: AsyncSession, bill_id: str, user_id: str) -> BillResponse:
+        """청구서 한 건(없음 404 · 남의 것 403). 에이전트의 승인 전 소유권 확인용."""
+        bill = _ensure_bill_owner(await bill_repository.find_by_id(db, bill_id), bill_id, user_id)
+        return BillResponse.from_model(bill)
+
     async def pay(
         self, db: AsyncSession, bill_id: str, user_id: str, data: BillPay
     ) -> SuccessResponse[BillPayResponse]:

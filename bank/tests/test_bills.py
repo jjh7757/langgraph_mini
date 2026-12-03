@@ -132,3 +132,25 @@ async def test_pay_all_validates_everything_first(client, factory):
     )
     assert r.status_code == 404
     assert await factory.balance(a) == 100_000
+
+
+async def test_get_bill_detail_owner_only(client, factory):
+    """GET /bills/{id} — 2단계 에이전트의 승인 전 소유권 확인용(없음 404 · 남의 것 403)."""
+    user, headers = await factory.user()
+    mine = await factory.bill(user, 1_000, date(2030, 1, 1))
+    other, _ = await factory.user()
+    theirs = await factory.bill(other, 2_000, date(2030, 1, 1))
+
+    r = await client.get(f"/v1/bills/{mine}", headers=headers)
+    assert r.status_code == 200
+    assert (r.json()["data"]["bill_id"], r.json()["data"]["amount"], r.json()["data"]["status"]) == (
+        mine,
+        1_000,
+        "UNPAID",
+    )
+    r = await client.get(f"/v1/bills/{theirs}", headers=headers)
+    assert r.status_code == 403 and r.json()["error"]["code"] == "BILL_FORBIDDEN"
+    r = await client.get("/v1/bills/nope", headers=headers)
+    assert r.status_code == 404 and r.json()["error"]["code"] == "BILL_NOT_FOUND"
+    r = await client.get(f"/v1/bills/{mine}")
+    assert r.status_code == 401
