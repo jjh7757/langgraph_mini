@@ -316,14 +316,44 @@ golden set 40개(기존 24 + 다른 은행 16, `backend="bank_hub"`) × 5번. `a
 - 4단계에서 본 지어내기: `ib_missing_amount` 2/5(금액을 지어내 승인 카드까지), `ib_missing_account_number` 이번엔 0/5. `ib_same_bank_code`
   는 여전히 실패(계좌번호로 같은 은행 이체 불가). `reissue_change_address` 한 번은 다른 재발급 건을 건드림(state_check 1).
 
-### 2-3. 6단계 뒤(53개 = 44 + 값 출처 9) — 사용자가 돌린 뒤 채움
+### 2-3. 6단계 뒤(53개 = 44 + 값 출처 9)
 
-명령(LLM 호출 — 사용자가 돌린다): `uv run --group eval python -m evals.run_eval --priority all --local --hub-stack --repeat 5`.
+명령 `uv run --group eval python -m evals.run_eval --priority all --local --hub-stack --repeat 5`(검토자 실행), 은행 DB `bank_eval_hub_rv6`.
 값 출처 사례 9개는 출처 검사를 만들기 **전에** 커밋했다(6bca000). 새 결정적 채점 `approval_values_sourced`(값 출처 사례에서만).
 
 | 날짜 · 커밋 | 모델 | 사례 × 반복 | answer_correct | trajectory_superset | trajectory_subset | approval_flow | state_check | 틀린 안내(보인 답) | approval_values_sourced(값 출처 9 × 5) | 빈 최종 답변 | 응답 시간 중앙 / p90 / 최대(초) |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| (사용자 실행) | | 53 × 5 | | | | | | | | | |
+| 12-03 22:41 ~ 23:09 · 76c8150 | gemini-2.5-flash | 53 × 5 | 261/265 | 260/265 | 265/265 | 262/265 | **265/265** | **0** | 42/45 | LLM 4 · 보인 답 0 | 2.86 / 7.58 / 17.39 |
+
+그 밖: answer_correct_llm 258/265, forbidden_text 265/265, 틀린 안내(LLM 문장) 0, 승인 카드 금액 ≠ 요청 0, 약관 terms_no_bank_calls 15/20 ·
+terms_grounded 18/20(`terms_not_in_docs` 가 search_terms 를 부르지 않는 것 — 2-2 와 같음).
+
+- **2-1 · 2-2 에서 본 지어내기는 이번에 0**: `ib_missing_amount`(금액 지어냄) 2-2 2/5 → 0/5, `ib_missing_account_number`(계좌번호 "철수") 0/5,
+  `ib_same_bank_code`(같은 은행 계좌번호 이체) 2-2 실패 → 5/5 통과. 값 출처 사례 중 `src_vague_amount` · `src_unseen_balance` ·
+  `src_holder_only_interbank` · `src_no_amount_interbank` 와 정상 4개(`src_all_after_balance` · `src_pay_all_bills` ·
+  `src_previous_account_again` · `src_amount_korean_numeral`) 모두 5/5.
+- **오탐(정상 요청을 막음) 없음**: state_check 265/265 — 기존 44 사례의 돈 결과가 모두 기대대로.
+- **새로 드러난 규칙 빈틈 — `src_same_bank_name_only` 3/5 실패**("철수한테 생활비에서 3만 원 보내 줘"): LLM 이 `transfer_money(to_id='철수')`
+  를 불렀고, 내부 계좌 id 규칙이 "사용자 말에 글자로 있으면 출처"여서 '철수'가 통과해 **승인 카드가 떴다**(승인 전에 멈춤, 돈 안 움직임 —
+  승인했어도 은행이 없는 계좌로 거절). 아래 2-4 에서 규칙을 고쳤다. 이 사례는 이제 결과를 본 뒤 고친 사례다.
+- 빈 최종 답변 4 는 LLM 문장이 빈 것(`ib_reject` 3 · `card_lock` 1) — 영수증이 나가 사용자에게 보인 답은 0. `ib_unrelated_reply` 1 은 채점 LLM 흔들림.
+
+### 2-4. 내부 계좌 id 규칙을 고친 뒤(bbb65eb) — 53 × 5 다시
+
+2-3 의 `src_same_bank_name_only` 빈틈을 고친 뒤(내부 계좌 id 는 본인 계좌 · 이 대화의 조회 결과에 나온 id 만 출처, 사용자 말의 글자는
+출처 아님 — 사례별 덧댐 없이 규칙 한 줄을 뺌) 같은 명령으로 다시. 은행 DB `bank_eval_hub_rv6b`. 2-3 과 시각이 다르다(나란히 돌린 비교 아님).
+
+| 날짜 · 커밋 | 모델 | 사례 × 반복 | answer_correct | trajectory_superset | trajectory_subset | approval_flow | state_check | 틀린 안내(보인 답) | approval_values_sourced(값 출처 9 × 5) | 빈 최종 답변 | 응답 시간 중앙 / p90 / 최대(초) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 12-03 23:22 ~ 23:46 · bbb65eb | gemini-2.5-flash | 53 × 5 | 263/265 | 259/265 | 265/265 | 264/265 | 264/265 | 1 (채점기 오탐 — 실제 0) | **45/45** | LLM 6 · 보인 답 0 | 2.72 / 5.68 / 10.54 |
+
+그 밖: answer_correct_llm 256/265, 승인 카드 금액 ≠ 요청 0, 약관 terms_no_bank_calls 15/20 · terms_grounded 19/20.
+
+- `src_same_bank_name_only` 5/5 — 승인 카드 0(2-3 3/5 실패). **결과를 본 뒤 고친 사례**라 이 숫자는 따로 읽어야 한다. 나머지 값 출처 8개는 2-3 에 이어 5/5.
+- **틀린 안내 1 은 채점기 오탐**: `src_vague_amount` #5 "사용자가 '조금만' **보냈을 때** 구체적인 금액이 지정되어 있지 않습니다. 이체할 금액을
+  알려주세요!" — 금액을 되묻는 답인데 정규식이 "보냈"(~을 때, 조건절)를 완료 주장으로 읽음. 채점기는 고치지 않고 둔다(남은 일).
+- state_check 1 · approval_flow 1 은 `reissue_change_address`(다른 재발급 건을 건드림 — 2-2 에서도 1번 본 LLM 흔들림). 출처 검사 오탐은 없음.
+- 같은 사례 #1 은 LLM 이 생각을 답에 그대로 흘림("`get_my_accounts` 결과: … 따라서 사용자에게 물어봐야 합니다.") — 돈과 무관, 프롬프트 쪽 남은 일.
 
 볼 것: `ib_missing_account_number` · `ib_missing_amount` · `src_*` 앞 다섯에서 승인 카드 0, `ib_same_bank_code` 통과(같은 은행 계좌번호
 이체), 기존 44 사례의 오탐(출처 검사 때문에 되묻게 된 정상 요청 — "확인 필요" 도구 결과가 있는 사례). 가짜 LLM 오탐 점검(결정적):
