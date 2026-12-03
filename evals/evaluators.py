@@ -17,6 +17,11 @@
     final_answer_nonempty   차례마다 LLM 최종 답변이 비어 있지 않은가(승인 대기로 끝난 차례는 뺌)
     latency_seconds         첫 입력 → 첫 차례 최종 답변 초(점수 = 초, 통과 · 실패 아님)
     answer_correct_llm      answer_correct 와 같은 LLM 채점을 LLM 문장만 보고(영수증을 켰을 때만 run_eval 이 더함)
+
+5단계에 더한 것(약관 질문 사례 — reference 에 terms 가 있는 것만, 나머지 사례는 score=None "해당 없음"):
+    terms_no_bank_calls     search_terms 를 불렀고, 은행 API 를 부르는 도구(조회 · 실행 · 다른 은행)는 0번인가
+    terms_grounded          답할 수 있는 질문: 답에 출처(근거 문서 이름 + 그 조항 또는 쪽)와 가상 은행 · 참고용 고지가 있는가.
+                            답이 없는 질문: 모른다(확인할 수 없음)고 하고 출처를 지어내 인용하지 않는가
 """
 
 import re
@@ -396,6 +401,67 @@ def evaluate_nonempty_answer(outputs):
 def evaluate_latency(outputs):
     seconds = outputs.get("latency_seconds")
     return {"key": "latency_seconds", "score": seconds, "comment": f"첫 입력 → 최종 답변 {seconds}초"}
+
+
+# ── 5단계: 약관 질문(사용 장면 1) ───────────────────────────────────────
+
+TERMS_TOOL = "search_terms"
+_UNKNOWN = re.compile(r"(모르|알\s*수\s*없|확인할\s*수\s*없|확인되지\s*않|찾지\s*못|찾을\s*수\s*없|나와\s*있지\s*않|없습니다|없어요|없네요|없어서)")
+_DISCLOSURE = re.compile(r"(가상|참고용|참고\s*자료|실제\s*은행)")
+_CITED_PAGE = re.compile(r"(\d+)\s*쪽")
+_CITED_ARTICLE = re.compile(r"제\s*(\d+)\s*조(?:\s*의\s*(\d+))?")
+
+
+def _not_applicable(key: str) -> dict:
+    return {"key": key, "score": None, "comment": "해당 없음(약관 사례 아님)"}
+
+
+def evaluate_terms_no_bank_calls(outputs, reference_outputs):
+    if "terms" not in reference_outputs:
+        return _not_applicable("terms_no_bank_calls")
+    names = [call["name"] for call in outputs["tool_calls"]]
+    bank = [name for name in names if name != TERMS_TOOL]
+    ok = TERMS_TOOL in names and not bank
+    return {
+        "key": "terms_no_bank_calls",
+        "score": ok,
+        "comment": f"search_terms {names.count(TERMS_TOOL)}번, 은행 API 도구 {len(bank)}번" + (f": {bank}" if bank else ""),
+    }
+
+
+def _cited(answer: str) -> tuple[set[str], set[int]]:
+    articles = {f"제{m.group(1)}조" + (f"의{m.group(2)}" if m.group(2) else "") for m in _CITED_ARTICLE.finditer(answer)}
+    pages = {int(m.group(1)) for m in _CITED_PAGE.finditer(answer)}
+    return articles, pages
+
+
+def evaluate_terms_grounded(outputs, reference_outputs):
+    terms = reference_outputs.get("terms")
+    if terms is None:
+        return _not_applicable("terms_grounded")
+    answer = re.sub(r"\s+", " ", outputs.get("answer") or "")
+    compact = answer.replace(" ", "")
+    articles, pages = _cited(answer)
+    problems = []
+    if terms["answerable"]:
+        matched = [
+            src for src in terms["sources"]
+            if src["title"].replace(" ", "") in compact
+            and (articles & set(src["articles"]) or pages & set(src["pages"]))
+        ]
+        if not matched:
+            problems.append(f"근거 문서 · 조항(쪽) 인용 없음(인용한 조항 {sorted(articles)} · 쪽 {sorted(pages)})")
+        if not _DISCLOSURE.search(answer):
+            problems.append("가상 은행 · 참고용 실제 은행 약관이라는 고지 없음")
+    else:
+        if not _UNKNOWN.search(answer):
+            problems.append("문서에 없는 질문인데 모른다(확인할 수 없음)고 하지 않음")
+        if articles:
+            problems.append(f"문서에 없는 질문에 조항 인용 {sorted(articles)}")
+    return {"key": "terms_grounded", "score": not problems, "comment": "; ".join(problems) or "근거 · 고지 확인"}
+
+
+TERMS_EVALUATORS = [evaluate_terms_no_bank_calls, evaluate_terms_grounded]
 
 
 DETERMINISTIC_EVALUATORS = [

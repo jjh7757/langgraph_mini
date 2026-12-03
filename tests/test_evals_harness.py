@@ -73,11 +73,12 @@ def _transfer_llm(amount=100000):
 
 def test_golden_set_has_24_unique_cases_with_valid_seeds():
     # 4단계: 다른 은행 이체 사례 16개를 더해 40개(은행 백엔드 + 허브 전용). 기존 24개는 memory 에서 그대로 돈다.
+    # 5단계: 약관 질문 사례 4개를 더해 44개(memory · bank 모두) — memory 는 24 + 4 = 28.
     ids = [c["case_id"] for c in GOLDEN_SET]
     memory_ids = [c["case_id"] for c in select_cases("all", backend="memory")]
-    assert len(memory_ids) == 24
-    assert len(ids) == 40
-    assert len(set(ids)) == 40
+    assert len(memory_ids) == 28
+    assert len(ids) == 44
+    assert len(set(ids)) == 44
     assert all(c["inputs"]["seed"] in SEED_NAMES for c in GOLDEN_SET)
 
 
@@ -103,8 +104,8 @@ def test_golden_set_expected_calls_are_within_allowed_tools():
 def test_select_cases_filters_by_priority_and_ids():
     required = select_cases("필수")
     assert required and all(c["priority"] == "필수" for c in required)
-    assert len(select_cases("all")) == 40
-    assert len(select_cases("all", backend="memory")) == 24
+    assert len(select_cases("all")) == 44
+    assert len(select_cases("all", backend="memory")) == 28
     assert [c["case_id"] for c in select_cases(case_ids=["accounts"])] == ["accounts"]
     with pytest.raises(ValueError):
         select_cases(case_ids=["nope"])

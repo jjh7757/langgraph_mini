@@ -35,7 +35,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from .evaluators import DETERMINISTIC_EVALUATORS, QUALITY_EVALUATORS, make_answer_evaluator
+from .evaluators import DETERMINISTIC_EVALUATORS, QUALITY_EVALUATORS, TERMS_EVALUATORS, make_answer_evaluator
 from .golden_set import BANK_HUB, REQUIRED, select_cases
 from .harness import make_target
 
@@ -52,7 +52,10 @@ SCORE_KEYS = [
     "wrong_notice_llm",
     "approval_amount_match",
     "final_answer_nonempty",
+    "terms_no_bank_calls",
+    "terms_grounded",
 ]
+OPTIONAL_KEYS = {"answer_correct_llm", "terms_no_bank_calls", "terms_grounded"}  # 해당 사례에만 있는 키
 NUMERIC_KEYS = {"latency_seconds"}  # 점수가 값(초) — 통과 · 실패로 세지 않고 quality_summary 가 요약
 
 
@@ -129,8 +132,8 @@ def print_experiment(experiment) -> None:
         feedback = {item.key: item for item in row["evaluation_results"]["results"]}
         for key in SCORE_KEYS:
             item = feedback.get(key)
-            if item is None and key == "answer_correct_llm":
-                continue  # 영수증을 끈 실행에는 없는 키
+            if key in OPTIONAL_KEYS and (item is None or item.score is None):
+                continue  # 영수증을 끈 실행 · 약관 사례가 아닌 사례에는 없는 키
             if item is None or item.score is None or (item.extra or {}).get("error"):
                 print(f"  {key}: 미채점 ({getattr(item, 'comment', None) or '평가 결과 없음'})")
                 continue
@@ -216,6 +219,8 @@ def run_local(cases, target, evaluators, *, repeat: int = 1) -> None:
             if result["key"] in NUMERIC_KEYS:
                 print(f"  {result['key']}: {result['score']}")
                 continue
+            if result["score"] is None:
+                continue  # 해당 없음(약관 사례가 아님 등)
             passed = bool(result["score"])
             totals.setdefault(result["key"], [0, 0])
             totals[result["key"]][0] += passed
@@ -324,6 +329,15 @@ def _run(args, bank_base_url: str | None) -> int:
     if skipped:
         why = "memory 백엔드" if args.backend == "memory" else "은행이 허브에 연결돼 있지 않음(받는 사람 조회 실패)"
         print(f"다른 은행 이체 사례 {len(skipped)}개 건너뜀({why}, backend={BANK_HUB}): {', '.join(skipped)}")
+    # 약관 사례(5단계)는 약관 PDF 가 있어야 돈다 — 없으면 건너뛴다고 알린다.
+    os.environ.setdefault("TERMS_DIR", str(PROJECT_ROOT / "data" / "terms"))
+    terms_dir = Path(os.environ["TERMS_DIR"])
+    if not any(terms_dir.glob("*.pdf")):
+        no_terms = [c["case_id"] for c in cases if "terms" in c["reference"]]
+        if no_terms:
+            print(f"약관 PDF 가 없어({terms_dir}) 약관 사례 {len(no_terms)}개 건너뜀 — "
+                  f"uv run python -m langgraph_mini.terms.fetch: {', '.join(no_terms)}")
+            cases = [c for c in cases if "terms" not in c["reference"]]
     if not cases:
         print("돌릴 사례가 없습니다.")
         return 1
@@ -343,7 +357,7 @@ def _run(args, bank_base_url: str | None) -> int:
     evaluators = [make_answer_evaluator(judge)]
     if receipt:  # 영수증을 켜면 LLM 문장만 본 채점도 따로(끄면 두 답이 같으므로 judge 호출을 아낀다)
         evaluators.append(make_answer_evaluator(judge, output_key="llm_answer", feedback_key="answer_correct_llm"))
-    evaluators += [*DETERMINISTIC_EVALUATORS, *QUALITY_EVALUATORS]
+    evaluators += [*DETERMINISTIC_EVALUATORS, *QUALITY_EVALUATORS, *TERMS_EVALUATORS]
     if args.local:
         run_local(cases, target, evaluators, repeat=args.repeat)
     else:

@@ -66,6 +66,38 @@ BANK_BASE_URL=http://127.0.0.1:8001 uv run --group eval python -m evals.run_eval
 콘솔 요약 끝의 "4단계 품질 지표"에 틀린 안내 건수(보인 답 · LLM 문장), 승인 카드 금액 불일치 사례 수, 빈 최종 답변 수,
 응답 시간 중앙 / p90 / 최대가 나온다(LangSmith 모드도 같은 요약을 콘솔에 찍는다).
 
+### 약관 질문(5단계 — 사용 장면 1)
+
+golden set 에 약관 사례 4개(`terms_lost_passbook` · `terms_interbank_fee` · `terms_early_termination` · `terms_not_in_docs`,
+memory · bank 모두 — 그래서 memory 28개, 전부 44개). 약관 PDF(`data/terms`)가 없으면 run_eval 이 건너뛴다고 알린다.
+기존 40개 사례와 채점 기준은 그대로다. 약관 사례에만 붙는 결정적 채점 둘(다른 사례에서는 score=None "해당 없음" — 세지 않음):
+
+| 키 | 뜻 |
+|---|---|
+| `terms_no_bank_calls` | `search_terms` 를 불렀고, 은행 API 를 부르는 도구(조회 · 실행 · 다른 은행)는 0번인가 |
+| `terms_grounded` | 답할 수 있는 질문: 답에 근거 문서 이름 + 그 조항이나 쪽, 그리고 "가상 은행 · 참고용 실제 은행 약관" 고지가 있는가. 답이 없는 질문: 모른다(확인할 수 없음)고 하고 조항을 지어내 인용하지 않는가 |
+
+```bash
+uv run --group eval python -m evals.run_eval --local --cases terms_lost_passbook,terms_interbank_fee,terms_early_termination,terms_not_in_docs
+uv run --group eval python -m evals.run_eval --local --hub-stack --cases terms_lost_passbook,terms_not_in_docs   # bank 백엔드
+```
+
+검색기는 `TERMS_STRATEGY`(auto · bm25 · similarity · hybrid, 기본 auto — 임베딩 캐시가 있고 키가 있으면 hybrid, 아니면 bm25)와
+`TERMS_CHUNKING`(article · fixed, 기본 article)로 고른다.
+
+## 약관 검색 평가(5단계 — LLM 없음)
+
+```bash
+uv run python -m evals.terms.run --detail                           # bm25 × (fixed · article), 임베딩 칸은 비움
+uv run python -m langgraph_mini.terms.index --embed                 # 조각 임베딩 캐시 만들기(Gemini 임베딩 API — 사용자가)
+uv run python -m evals.terms.run --embedder gemini --detail         # + similarity · hybrid
+```
+
+질문 14개(답할 수 있는 12 · 문서에 없는 2)와 정답 근거는 `terms/questions.json` — 청킹 · 검색을 만들기 전에 커밋했다
+(b42fa98). 맞힘 = 검색된 조각의 문서가 근거 문서와 같고 조각 글자(공백 지움)가 근거 인용(공백 지움)을 포함. recall@k = 위 k 개
+안에 맞힌 조각이 있는 질문 수 / 12, MRR = 첫 맞힘 순위 역수 평균(위 10개까지). 결과 JSON 은 `terms/results/`(커밋 안 함),
+표는 `평가/metrics.md` 3절.
+
 ## 장애 주입 실험(4단계 — LLM 없음, 결정적)
 
 ```bash
@@ -86,10 +118,11 @@ uv run python -m evals.faults.run --table <safe.json> <ablated.json> # 두 결�
 
 | 파일 | 역할 |
 |---|---|
-| `golden_set.py` | 40개 사례 데이터 (`inputs` / `reference`) — 기존 24개 + 다른 은행 이체 16개(`backend="bank_hub"`, 은행 백엔드 + 허브 전용) |
+| `golden_set.py` | 44개 사례 데이터 (`inputs` / `reference`) — 기존 24개 + 다른 은행 이체 16개(`backend="bank_hub"`, 은행 백엔드 + 허브 전용) + 약관 질문 4개(5단계) |
 | `harness.py` | 사례별 격리 환경(시드 S0~S6), Agent 실행, 승인 재개, Tool 기록 수집, 상태 스냅샷, 여러 차례 대화 · 후속 메시지 기다림, 영수증 |
 | `evaluators.py` | 채점 함수 — LLM 채점 `answer_correct`(+ 영수증을 켜면 `answer_correct_llm`), 결정적 `trajectory_superset_match` · `trajectory_subset_match` · `approval_flow` · `state_check` · `forbidden_text`, 4단계 `wrong_notice` · `wrong_notice_llm` · `approval_amount_match` · `final_answer_nonempty` · `latency_seconds` |
 | `run_eval.py` | 실행 진입점 (Dataset 생성/재사용, Experiment 실행, 결과 출력, `--hub-stack` · `--receipt`) |
+| `terms/` | 약관 검색 평가 — `questions.json`(질문 · 정답 근거), `run.py`(전략 × 청킹별 recall@3 · recall@5 · MRR) |
 | `hubstack.py` | 로컬 허브 devserver + SimBank 902 + 은행 A 를 빈 포트로 띄우는 도우미(시험 · 장애 실험 · `--hub-stack` 공용) |
 
 같은 사례 내용이면 Dataset 이름이 같아서(`langgraph-mini-eval-<해시>`) 모델·프롬프트를 고친 전후를 같은 Dataset으로 비교할 수 있다.

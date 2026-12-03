@@ -250,3 +250,25 @@ def test_bank_env_reset_isolates_cases(bank_server_url):
 
     second = build_bank_env("S0", bank_server_url)
     assert snapshot(second)["accounts"]["demo-acc-1"] == 500000
+
+
+# ── 5단계: 약관 질문(사용 장면 1)도 두 백엔드에서 같게 — 은행 API 0번 ─────────────────────
+
+
+@pytest.mark.skipif(
+    not any((__import__("pathlib").Path(__file__).resolve().parents[1] / "data" / "terms").glob("*.pdf")),
+    reason="data/terms 에 약관 PDF 없음",
+)
+def test_terms_case_same_on_memory_and_bank_without_bank_calls(bank_server_url):
+    from evals.evaluators import TERMS_EVALUATORS
+
+    answer = ("곧바로 은행에 서면으로 신고해야 합니다(하나은행 예금거래 기본약관 4쪽 제14조). "
+              "이 은행(901)은 가상 은행이고, 위 내용은 참고용 실제 은행 약관입니다.")
+    llm = [_call("search_terms", {"query": "통장 분실 신고"}, "s1"), AIMessage(content=answer)]
+    case, memory, bank = _run_both(bank_server_url, "terms_lost_passbook", llm, [])
+
+    _assert_same(memory, bank)
+    assert [c["name"] for c in bank["tool_calls"]] == ["search_terms"]
+    for evaluator in TERMS_EVALUATORS:
+        assert _score(evaluator, case, bank)["score"] is True
+    assert all(_deterministic_scores(case, bank).values())

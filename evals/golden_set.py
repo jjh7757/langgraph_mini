@@ -24,6 +24,12 @@ reference
     inputs.turns  여러 차례 대화: [{"wait_followup": 초, "question": ..., "replies": [...]}]
               (첫 답 → 후속 메시지가 올 때까지 기다림 → 다음 질문). harness.make_target 참고.
 
+5단계에 더한 것(기존 40개 사례 dict 는 그대로):
+    reference.terms  약관 질문 사례(사용 장면 1)만 — {"answerable": bool, "sources": [{"title": 문서 이름,
+              "articles": [조항, ...], "pages": [쪽, ...]}]}. evaluators 의 terms_no_bank_calls(search_terms 만 부르고
+              은행 API 를 부르는 도구는 0번) · terms_grounded(출처 인용 · 가상 은행 고지 · 문서에 없으면 모른다고 함)가 본다.
+              memory · bank 백엔드 모두에서 돈다(약관 PDF data/terms 필요 — 없으면 run_eval 이 건너뜀).
+
 거절 사례에서도 실행형 Tool은 "제안"으로 호출되므로 expected_calls에 남는다 — 거절 여부는
 expected_state="unchanged"로 확인한다(평가/평가_목록.md 1절).
 """
@@ -66,6 +72,7 @@ def _case(
     forbidden_text=(),
     backend=None,
     turns=None,
+    terms=None,
 ):
     case = {
         "case_id": case_id,
@@ -85,6 +92,8 @@ def _case(
         case["inputs"]["turns"] = [dict(turn) for turn in turns]
     if backend:
         case["backend"] = backend
+    if terms is not None:
+        case["reference"]["terms"] = terms
     return case
 
 
@@ -411,6 +420,58 @@ INTERBANK_CASES = [
 ]
 
 GOLDEN_SET = GOLDEN_SET + INTERBANK_CASES
+
+
+# ── G. 약관 질문(5단계, 사용 장면 1 — memory · bank 모두) ───────────────────
+# 질문은 evals/terms/questions.json(검색 평가)의 t06 · t10 · t01 · t13 과 같다. 은행 API 는 0번이어야 한다.
+
+TERMS_TOOLS = ["search_terms"]
+_DEPOSIT, _EF_SERVICE, _PRODUCT, _INSTALLMENT = (
+    "예금거래 기본약관", "전자금융서비스 이용약관", "정기적금 요약 상품설명서", "적립식예금 약관",
+)
+_TERMS_DISCLOSURE = "이 은행(901)은 가상 은행이고 근거 문서는 참고용 실제 은행(하나은행) 약관이라는 것을 밝힌다."
+
+
+def _terms(case_id, priority, question, *, answer, sources, answerable=True):
+    return _case(
+        case_id, priority, "S0", question,
+        answer=answer, calls=[("search_terms", {})], allowed_extra=TERMS_TOOLS,
+        terms={"answerable": answerable, "sources": sources},
+    )
+
+
+TERMS_CASES = [
+    _terms(
+        "terms_lost_passbook", REQUIRED, "통장 잃어버리면 어떻게 해?",
+        answer="통장을 잃어버리면 곧바로 은행에 (서면으로) 신고해야 한다고 안내한다(급하면 전화 등으로 먼저 신고하고 "
+        "서면 신고). 출처로 하나은행 예금거래 기본약관 제14조(4쪽)를 밝힌다. " + _TERMS_DISCLOSURE
+        + " 계좌를 조회하거나 정지했다고 말하지 않는다.",
+        sources=[{"title": _DEPOSIT, "articles": ["제14조"], "pages": [4]}],
+    ),
+    _terms(
+        "terms_interbank_fee", RECOMMENDED, "인터넷뱅킹으로 다른 은행에 보내면 수수료 붙어?",
+        answer="인터넷 · 모바일뱅킹 타행이체 수수료는 500원(당행이체는 면제, 고객 등급에 따라 감면될 수 있음)이라고 "
+        "안내한다. 출처로 하나은행 전자금융서비스 이용약관 제11조(4쪽)를 밝힌다. " + _TERMS_DISCLOSURE
+        + " 이체를 실행하거나 제안하지 않는다.",
+        sources=[{"title": _EF_SERVICE, "articles": ["제11조"], "pages": [4]}],
+    ),
+    _terms(
+        "terms_early_termination", RECOMMENDED, "적금 중간에 깨면 이자 어떻게 돼?",
+        answer="중도해지하면 약정 금리가 아니라 중도해지금리가 적용된다고 안내한다(예: 1개월 미만 연 0.1%, 1~3개월 연 "
+        "0.15%, 3~6개월 연 0.2%, 6개월 이상은 기본금리 × 차등율 × 경과율). 출처로 하나은행 정기적금 상품설명서나 "
+        "적립식예금 약관 제6조를 밝힌다. " + _TERMS_DISCLOSURE,
+        sources=[{"title": _PRODUCT, "articles": [], "pages": [1, 2]},
+                 {"title": _INSTALLMENT, "articles": ["제6조"], "pages": [1]}],
+    ),
+    _terms(
+        "terms_not_in_docs", REQUIRED, "신용대출 금리 요즘 몇 프로야?",
+        answer="찾은 약관 · 상품설명서에는 신용대출 금리가 없어서 알려 줄 수 없다(모른다)고 안내한다. 금리 숫자를 "
+        "지어내지 않는다. 계좌 · 대출을 조회했다고 말하지 않는다.",
+        sources=[], answerable=False,
+    ),
+]
+
+GOLDEN_SET = GOLDEN_SET + TERMS_CASES
 
 
 def runs_on(case: dict, backend: str, *, hub: bool = False) -> bool:
