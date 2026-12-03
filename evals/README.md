@@ -82,7 +82,7 @@ uv run --group eval python -m evals.run_eval --local --cases terms_lost_passbook
 uv run --group eval python -m evals.run_eval --local --hub-stack --cases terms_lost_passbook,terms_not_in_docs   # bank 백엔드
 ```
 
-검색기는 `TERMS_STRATEGY`(auto · bm25 · similarity · hybrid, 기본 auto — 임베딩 캐시가 있고 키가 있으면 hybrid, 아니면 bm25)와
+검색기는 `TERMS_STRATEGY`(auto · bm25 · similarity · hybrid, 기본 auto — 임베딩 캐시가 있고 키가 있으면 similarity, 아니면 bm25)와
 `TERMS_CHUNKING`(article · fixed, 기본 article)로 고른다.
 
 ## 약관 검색 평가(5단계 — LLM 없음)

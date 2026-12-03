@@ -10,7 +10,8 @@
 `data/terms_index/embeddings_<모델>.json` 에 한 번만 만들어 둔다 — **명시적으로 만드는 명령**
 (`python -m langgraph_mini.terms.index --embed`)에서만 API 를 부르고, 에이전트 실행 중에는 조각 임베딩을 만들지 않는다.
 검색 전략 `TERMS_STRATEGY`: auto(기본) · bm25 · similarity · hybrid. auto 는 임베딩 캐시가 모든 조각에 있고
-Gemini 키가 있으면 hybrid, 아니면 bm25 — 키가 없거나 시험이면 bm25 로 돈다.
+Gemini 키가 있으면 similarity, 아니면 bm25(12-03 검색 평가: article 청킹 similarity 가
+recall@3 11/12 로 hybrid 5/12 · bm25 4/12 보다 나음 — 평가/metrics.md 3절) — 키가 없거나 시험이면 bm25 로 돈다.
 """
 
 import hashlib
@@ -328,7 +329,7 @@ class TermsSearch:
                 cache_dir=self.cache_dir,
                 require_embeddings=wanted in ("similarity", "hybrid"),
             )
-            self.strategy = wanted if wanted != "auto" else ("hybrid" if index.has_embeddings else "bm25")
+            self.strategy = wanted if wanted != "auto" else ("similarity" if index.has_embeddings else "bm25")
             self._index = index
             return index
 

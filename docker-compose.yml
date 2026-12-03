@@ -142,7 +142,7 @@ services:
     volumes:
       - secrets:/secrets:ro
       - ./data/terms:/terms:ro                 # 약관 PDF(커밋 안 함 — scripts 의 fetch 로 받음)
-      - ./data/terms_index:/terms_index        # 임베딩 캐시(있으면 hybrid)
+      - ./data/terms_index:/terms_index        # 임베딩 캐시(있으면 similarity)
     depends_on:
       bank:
         condition: service_healthy
