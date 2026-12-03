@@ -33,6 +33,22 @@ resource "aws_ecr_lifecycle_policy" "app" {
   })
 }
 
+# 은행 A 이미지(12-04 — 데모를 다시 올리며 에이전트 + 은행 A 두 컨테이너로). 이 폴더의 state 는 남아 있지 않아
+# 12-04 에는 aws ecr create-repository 로 만들었다 — 아래는 같은 설정의 기록.
+resource "aws_ecr_repository" "bank" {
+  name                 = "virtual-financial-services-bank"
+  image_tag_mutability = "MUTABLE"
+
+  image_scanning_configuration {
+    scan_on_push = true
+  }
+}
+
+resource "aws_ecr_lifecycle_policy" "bank" {
+  repository = aws_ecr_repository.bank.name
+  policy     = aws_ecr_lifecycle_policy.app.policy
+}
+
 output "repository_url" {
   value = aws_ecr_repository.app.repository_url
 }

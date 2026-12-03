@@ -45,10 +45,13 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          IMAGE="$REGISTRY/$APP_NAME"
-          docker build --platform linux/arm64 -t "$IMAGE:$SHA" -t "$IMAGE:latest" .
-          docker push "$IMAGE:$SHA"
-          docker push "$IMAGE:latest"
+          # 에이전트 웹(루트 Dockerfile) + 은행 A(bank/Dockerfile) — 서버의 deploy/prod/docker-compose.yml 이 둘 다 같은 태그로 받는다
+          for pair in "$APP_NAME:." "$APP_NAME-bank:bank"; do
+            IMAGE="$REGISTRY/${pair%%:*}"
+            docker build --platform linux/arm64 -t "$IMAGE:$SHA" -t "$IMAGE:latest" "${pair#*:}"
+            docker push "$IMAGE:$SHA"
+            docker push "$IMAGE:latest"
+          done
 
       - name: SSM으로 배포
         env:
