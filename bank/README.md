@@ -75,6 +75,7 @@ langgraph_mini `src/langgraph_mini/agent/demo_data.py` 와 같은 id · 이름 �
 | bills | GET | `/bills?status=unpaid` | 🔒 | 청구서(납기 빠른 순). `status` = `unpaid` · `paid` · 생략(전부) |
 | | POST | `/bills/{id}/pay` | 🔒🔑 | 단건 납부 `{account_id}` |
 | | POST | `/bills/pay-all` | 🔒🔑 | 일괄 납부 `{account_id, bill_ids?}`(생략하면 내 미납 전부) |
+| | GET | `/bills/{id}` | 🔒 | 청구서 한 건(없음 404 · 남의 것 403) *(2단계: 에이전트 승인 전 소유권 확인용으로 더함)* |
 
 응답 규칙(AvengersBank 와 같음):
 
@@ -102,6 +103,83 @@ langgraph_mini `src/langgraph_mini/agent/demo_data.py` 와 같은 id · 이름 �
 | `IDEMPOTENCY_KEY_REQUIRED` · `IDEMPOTENCY_KEY_INVALID` | 400 | 키 없음 · 255자 초과 |
 | `IDEMPOTENCY_KEY_REUSED` | 409 | 같은 키 + 다른 요청 |
 | `VALIDATION_ERROR` | 422 | 형식 |
+
+### 시험 전용 엔드포인트(기본 꺼짐)
+
+`BANK_ENABLE_TEST_ENDPOINTS=1` 일 때만 붙는다(`main.create_app`). **인증 없이 DB 전체를 지우므로 운영에서는 절대
+켜지 않는다.** langgraph_mini 의 결정적 시험 · golden set 평가(`--backend bank`)가 사례마다 쓴다.
+
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| POST | `/v1/_test/reset` `{"scenario": "S0".."S6"}` | 모든 테이블을 비우고 시드 + 평가 시나리오(`seed.py` 의 `SCENARIOS` — `evals/harness.py` 의 S0~S6 와 같은 상태) |
+| GET | `/v1/_test/snapshot?bills_owner_id=demo-user` | `evals/harness.py` 의 `snapshot()` 과 같은 모양(모든 계좌 잔액 · 카드 상태 · 청구서 상태 · 카드별 재발급 신청). 상태는 한국어 도메인 값 |
+
+## 은행 백엔드로 실행하기(2단계 — 에이전트를 이 서버에 연결)
+
+에이전트(langgraph_mini)는 `LANGGRAPH_MINI_BACKEND=bank` + `BANK_BASE_URL` 이면 자기 안의 도메인 코드 대신 이 서버의
+HTTP API 로 조회 · 실행한다(`src/langgraph_mini/bankapi/`, 조립은 `agent/wiring.py` 의 `build_orchestration_bank`).
+도구 22개의 이름 · 인자 · 결과 모양과 대화 · 승인 · 복구 흐름은 그대로다. 은행은 사용자 JWT 로만 부르며(데모는 시드
+사용자 로그인 — 시험용 비밀번호, 다르면 `BANK_SEED_PASSWORD`), 승인 대기 · 끝난 요청 저장소는 에이전트 쪽에 둔다.
+
+```bash
+# 1) 은행 띄우기(평가까지 하려면 시험 전용 엔드포인트를 켠다 — 로컬에서만)
+cd bank
+uv run alembic upgrade head && uv run python -m bank_server.seed
+BANK_ENABLE_TEST_ENDPOINTS=1 uv run uvicorn bank_server.main:app --port 8001
+
+# 2) 에이전트를 은행 백엔드로(루트에서) — CLI. 승인 대기 · 끝난 요청은 data/bank/*.json
+LANGGRAPH_MINI_BACKEND=bank BANK_BASE_URL=http://127.0.0.1:8001 uv run langgraph-mini
+#    웹(api/app.py)도 같은 환경 변수(승인 대기 Redis · 끝난 요청 Postgres 는 지금처럼 DATABASE_URL · REDIS_URL)
+
+# 3) golden set 을 통합 전(메모리) · 통합 후(은행)로 나란히 — GOOGLE_API_KEY 필요
+uv run --group eval python -m evals.run_eval --priority all --local
+BANK_BASE_URL=http://127.0.0.1:8001 uv run --group eval python -m evals.run_eval --priority all --local --backend bank
+#    (--local 을 빼면 같은 LangSmith Dataset 에 Experiment 두 개: langgraph-mini-* / langgraph-mini-bank-*)
+#    bank 는 사례마다 /v1/_test/reset → 실행 → /v1/_test/snapshot, 은행 DB 가 하나라 하나씩 돈다
+
+# 4) 은행 백엔드 결정적 시험(LLM 없음) — bank/ 의 uvicorn 을 빈 포트로 띄우고 끝나면 끈다
+#    DB: BANK_TEST_DATABASE_URL(기본 postgresql+asyncpg://postgres@127.0.0.1:55432/bank_agent_test, 없으면 만듦)
+BANK_TEST_SERVER=1 uv run pytest -q tests/test_bank_backend.py
+BANK_TEST_SERVER=1 uv run --group eval pytest -q tests/test_evals_harness_bank.py   # 하네스 배선(가짜 LLM)
+```
+
+`BANK_TEST_SERVER` 가 없으면 이 시험들은 건너뛴다(기존 CI 그대로). `BANK_TEST_SERVER=http://…` 면 이미 떠 있는 은행을 쓴다.
+
+### 에이전트 쪽 연결 규칙(설계서 D1 · D3 · D4)
+
+- **D4 사용자 토큰**: `OrchestrationService` 가 query · propose · revise · approve 입구에서 요청자의 JWT 를 contextvar 에
+  건다(`bankapi/session.py`; approve 는 저장된 `request.requester_id` 로). 토큰이 없으면 은행을 부르지 않고
+  `BankCredentialsMissingError`. 소유권 사전 검사(`ownership.py`)는 은행 조회 API 를 쓰는 읽기 전용 어댑터
+  (`bankapi/repos.py`) — 403 → `NotOwnerError`, 404 → 해당 NotFound. 최종 판단은 실행 때 은행이 다시 한다.
+- **D1 멱등 키**: 실행형 호출의 `Idempotency-Key` = Orchestration `request_id`(= tool_call_id). 한 요청이 은행 호출
+  여럿이면 `"{request_id}:{순번}"`(지금은 모든 실행형이 호출 하나). 네트워크 오류 · 타임아웃 · 5xx 면 같은 키로 최대 3번
+  다시 보내고(짧은 대기), 4xx 는 다시 보내지 않는다. 조회(GET)는 키 없이. 409 `IDEMPOTENCY_KEY_REUSED` →
+  `IdempotencyConflictError`.
+- **D3 승인 내용 해시**: `PendingRequest.params_hash`(action + 정규화한 params 의 SHA-256, propose · revise 때 갱신)와
+  `proposed_params_hash`(처음 제안, revise 해도 그대로)를 JSON · Redis · Postgres 저장소에 함께 저장한다. `approve()` 는
+  실행 직전 다시 계산해 다르면 실행하지 않고 `ApprovalMismatchError`. 같은 request_id 로 다른 내용이 `propose()` 에 오면
+  `IdempotencyConflictError`(같으면 기존 것 — interrupt 재개로 tool 이 다시 돌 때).
+
+은행 오류 코드 → 에이전트 도메인 예외(`bankapi/mapping.py`):
+
+| 은행 코드 | 도메인 예외 |
+|---|---|
+| `ACCOUNT_NOT_FOUND` | `AccountNotFoundError` |
+| `ACCOUNT_FORBIDDEN` · `CARD_FORBIDDEN` · `REISSUE_REQUEST_FORBIDDEN` · `BILL_FORBIDDEN` (그 밖의 403 도) | `NotOwnerError` |
+| `INSUFFICIENT_BALANCE` | `InsufficientBalanceError` |
+| `DUPLICATE_NICKNAME` | `DuplicateNicknameError` |
+| `SELF_TRANSFER_NOT_ALLOWED` | `AccountSelfTransferError` |
+| `BALANCE_CHANGED` | `StaleConditionalTransferError` |
+| `CARD_NOT_FOUND` · `CARD_NOT_USABLE` · `CARD_NOT_LOCKED` · `CARD_ALREADY_LOST` · `CARD_NOT_LOST` | `CardNotFoundError` · `CardNotUsableError` · `CardNotLockedError` · `CardAlreadyLostError` · `CardNotLostError` |
+| `REISSUE_REQUEST_NOT_FOUND` · `REISSUE_REQUEST_ALREADY_EXISTS` · `REISSUE_REQUEST_NOT_MODIFIABLE` | `ReissueRequestNotFoundError` · `ReissueRequestAlreadyExistsError` · `ReissueRequestNotModifiableError` |
+| `BILL_NOT_FOUND` · `BILL_ALREADY_PAID` | `BillNotFoundError` · `BillAlreadyPaidError` |
+| `IDEMPOTENCY_KEY_REUSED` | `IdempotencyConflictError` |
+| `VALIDATION_ERROR`(422 — 금액 0 이하 · 별명 길이) | `ValueError`(원본 도메인과 같음) |
+| 그 밖(`PER_TRANSFER_LIMIT_EXCEEDED` · `DAILY_LIMIT_EXCEEDED` · 401 · 5xx · 연결 실패 `BANK_UNAVAILABLE` 등) | `BankApiError(code, message)` |
+
+통합 전과 달라질 수 있는 것: 실패의 `error_type` 은 같지만 `error_message` 는 은행 문구(예: "잔액이 부족합니다. (잔액
+500,000원, 필요 …)")다. 새 재발급 신청 id 는 은행이 발급(`reissue-<hex>`, 원본은 tool_call_id). 받는 사람 후보 목록
+(`account.list_recipients`, 웹 REST 전용)은 은행 백엔드에서 지원하지 않는다(501).
 
 ## 에이전트 도구 ↔ API 대응표
 
