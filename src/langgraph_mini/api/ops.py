@@ -18,10 +18,12 @@
 JWT)은 가린다(mask_secrets).
 """
 
+import contextlib
 import os
 import re
 import secrets
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -79,8 +81,11 @@ class TraceAssembler:
         hub_admin_token: str | None = None,
         transport: httpx.BaseTransport | None = None,
         timeout: float = 10.0,
+        db_scope: Callable[[], AbstractContextManager] | None = None,
     ) -> None:
+        """db_scope: 에이전트 저장소(끝난 요청 — 웹은 Postgres)를 읽을 때 걸 범위(웹은 request_transaction)."""
         self.orchestration = orchestration
+        self.db_scope = db_scope or contextlib.nullcontext
         self.bank_base_url = bank_base_url.rstrip("/") if bank_base_url else None
         self.bank_admin_token = bank_admin_token
         self.hub_url = hub_url.rstrip("/") if hub_url else None
@@ -89,13 +94,14 @@ class TraceAssembler:
         self.timeout = timeout
 
     @classmethod
-    def from_env(cls, orchestration, bank_base_url: str | None) -> "TraceAssembler":
+    def from_env(cls, orchestration, bank_base_url: str | None, db_scope=None) -> "TraceAssembler":
         return cls(
             orchestration,
             bank_base_url=bank_base_url,
             bank_admin_token=os.environ.get(BANK_ADMIN_TOKEN_ENV) or None,
             hub_url=os.environ.get(HUB_URL_ENV) or None,
             hub_admin_token=os.environ.get(HUB_ADMIN_TOKEN_ENV) or None,
+            db_scope=db_scope,
         )
 
     @property
@@ -108,8 +114,11 @@ class TraceAssembler:
         if repo is None:
             return []
         out = []
+        with self.db_scope():
+            requests = {item["request_id"]: self.orchestration.find_request(item["request_id"])
+                        for item in repo.recent(limit)}
         for item in repo.recent(limit):
-            request = self.orchestration.find_request(item["request_id"])
+            request = requests.get(item["request_id"])
             out.append({
                 **item,
                 "status": request.status.value if request is not None else None,
@@ -121,9 +130,11 @@ class TraceAssembler:
     def trace(self, request_id: str) -> dict:
         repo = self._trace_repo
         events = repo.events(request_id) if repo is not None else []
-        request = self.orchestration.find_request(request_id)
-        if not events and request is None:
-            raise KeyError(request_id)
+        with self.db_scope():
+            request = self.orchestration.find_request(request_id)
+        bank = self._bank_trace(request_id)
+        if not events and request is None and not (bank.get("data")):
+            raise KeyError(request_id)  # 에이전트에도 은행 A 에도 이 키의 기록이 없음
         thread_id = request.thread_id if request is not None else next(
             (e.get("thread_id") for e in events if e.get("thread_id")), None
         )
@@ -134,7 +145,6 @@ class TraceAssembler:
             before = [m for m in messages if m["role"] == "user" and m["at"] <= proposed["at"]]
             said = before[-1] if before else None
 
-        bank = self._bank_trace(request_id)
         transfer_ids = [t["transfer_id"] for t in (bank.get("data") or {}).get("interbank_transfers", [])]
         hub = self._hub_trace(transfer_ids, bank.get("data"))
 
@@ -146,6 +156,8 @@ class TraceAssembler:
                 "bank_idempotency_key": request_id,
                 "hub_transfer_ids": transfer_ids,
             },
+            # 에이전트 기록이 없으면(은행 API 를 직접 부른 요청 — compose 확인 스크립트 등) 은행 · 허브 칸만 채운다
+            "agent_record": bool(events or request is not None),
             "conversation": {"thread_id": thread_id, "said": said, "messages": messages},
             "approval": {
                 "action": request.action if request is not None else (proposed or {}).get("action"),

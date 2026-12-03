@@ -1,0 +1,155 @@
+# 로컬 전용 스택(5단계) — `docker compose up` 한 번 → 브라우저로 에이전트 웹(http://127.0.0.1:18080/chat).
+# 운영 배포용이 아니다(비밀번호 · 키는 로컬 값, 시험 엔드포인트 꺼짐). 기존 docker-compose.dev.yml 은 그대로 둔다.
+#
+#   pod            네트워크 이름공간 하나(쿠버네티스 pod 처럼). hub · bank · bank-register · agent 가 여기에 붙어
+#                  서로 127.0.0.1 로 부른다. 허브 devserver(clearing-hub)는 127.0.0.1 에만 열리고(그 저장소 코드에
+#                  고정) clearing-hub 는 고치지 않으므로, 다른 컨테이너가 부르려면 같은 이름공간이어야 한다.
+#                  호스트로 여는 포트도 여기서: 18080 = 에이전트 웹, 18001 = 은행 A API. (5432 · 8000 은 쓰지 않음)
+#   postgres       은행 A DB(bank) · 에이전트 DB(agent — 끝난 요청 등) · 허브 devserver DB(hub). 호스트에 안 엶.
+#   redis          에이전트 웹의 승인 대기 · 후속 메시지 · 운영자 추적 기록. 호스트에 안 엶.
+#   hub            ../clearing-hub 를 빌드 문맥으로(그 저장소의 Dockerfile 그대로) devserver(허브 + SimBank 902) 실행.
+#                  키 · 관리자 토큰(.env.dev)은 hubwork 볼륨, DB 는 postgres 의 hub.
+#   bank-register  한 번 도는 준비: 비밀 만들기 + 은행 A 허브 셀프 등록 + 예치금(scripts/compose_init.py) → secrets 볼륨.
+#   bank           은행 A(901): 마이그레이션 → 시드(있으면 그대로) → uvicorn :8001.
+#   agent          에이전트 웹(LANGGRAPH_MINI_BACKEND=bank) :8080. Gemini 키는 루트 .env 를 env_file 로만 넘긴다.
+#
+# 지우기: `docker compose down`(볼륨은 남음 — 다음 up 때 같은 키 · 데이터), 처음부터: `docker compose down -v`.
+
+name: langgraph-mini
+
+x-pod: &pod
+  network_mode: "service:pod"
+
+services:
+  pod:
+    image: redis:7-alpine          # 이미 받는 이미지를 재사용 — 이름공간만 잡고 잠든다
+    command: ["sleep", "infinity"]
+    init: true
+    ports:
+      - "127.0.0.1:18080:8080"     # 에이전트 웹
+      - "127.0.0.1:18001:8001"     # 은행 A API(확인 스크립트 · curl)
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: localonly   # 로컬 전용 — 호스트에 포트를 열지 않는다
+      POSTGRES_DB: bank
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/compose/postgres-init.sh:/docker-entrypoint-initdb.d/10-init.sh:ro
+      - ./src/langgraph_mini/db/schema.sql:/schema/agent_schema.sql:ro
+    healthcheck:
+      # 첫 시작의 초기화(postgres-init.sh — agent 스키마까지)가 끝나고 TCP 로 받을 때 healthy
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d hub && psql -h 127.0.0.1 -U postgres -d agent -tAc \"SELECT to_regclass('completed_requests')\" | grep -q completed"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  hub:
+    <<: *pod
+    build:
+      context: ../clearing-hub       # 그 저장소의 Dockerfile 을 고치지 않고 씀(운영 이미지 — CMD 만 devserver 로 바꿈)
+    image: langgraph-mini/clearing-hub-dev
+    working_dir: /hubwork            # devserver 가 .env.dev(관리자 토큰 · 허브 · SimBank 키)를 여기 만든다
+    command: ["python", "-m", "clearing_hub.devserver", "--hub-port", "8000", "--sim-port", "8100"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://postgres:localonly@postgres:5432/hub   # 이미지에 aiosqlite 가 없어 SQLite 대신
+      BANK_CODE_START: "901"         # 셀프 등록하는 은행 A 가 901
+      RETRY_INTERVAL_SECONDS: "3"    # 시연용으로 짧게(허브 재확인)
+      RECEIVER_TIMEOUT_SECONDS: "2"  # 허브 → 받는 은행 타임아웃
+      SIM_DELAY_SECONDS: "5"         # SimBank 지연 계좌(끝 0003) — 타임아웃보다 길어 처리 중이 된다
+      SIM_DB_PATH: /hubwork/simbank.db
+    volumes:
+      - hubwork:/hubwork
+    depends_on:
+      pod:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/v1/hub-key', timeout=3)"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+
+  bank-register:
+    <<: *pod
+    build:
+      context: ./bank
+    image: langgraph-mini/bank
+    command: ["python", "/scripts/compose_init.py"]
+    volumes:
+      - secrets:/secrets
+      - hubwork:/hubwork:ro
+      - ./scripts/compose_init.py:/scripts/compose_init.py:ro
+    depends_on:
+      hub:
+        condition: service_healthy
+    restart: "no"
+
+  bank:
+    <<: *pod
+    image: langgraph-mini/bank
+    command:
+      - sh
+      - -c
+      - set -a && . /secrets/bank.env && set +a && alembic upgrade head && python -m bank_server.seed && exec uvicorn bank_server.main:app --host 0.0.0.0 --port 8001
+    environment:
+      BANK_DATABASE_URL: postgresql+asyncpg://postgres:localonly@postgres:5432/bank
+      BANK_INTERBANK_WORKER_INTERVAL_SECONDS: "3"   # 처리 중 이체 확인 간격(시연용, 기본 30)
+      BANK_INTERBANK_SENDING_GRACE_SECONDS: "5"
+    volumes:
+      - secrets:/secrets:ro
+    depends_on:
+      bank-register:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/', timeout=3)"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+
+  agent:
+    <<: *pod
+    build:
+      context: .
+    image: langgraph-mini/agent
+    command:
+      - sh
+      - -c
+      - set -a && . /secrets/agent.env && set +a && exec uvicorn langgraph_mini.api.app:app --host 0.0.0.0 --port 8080
+    env_file:
+      - path: .env                   # GOOGLE_API_KEY 등(사용자가 넣음). 없어도 뜬다 — 채팅만 503
+        required: false
+    environment:                     # .env 보다 먼저(같은 이름이면 이 값)
+      LANGGRAPH_MINI_BACKEND: bank
+      BANK_BASE_URL: http://127.0.0.1:8001
+      DATABASE_URL: postgresql://postgres:localonly@postgres:5432/agent
+      REDIS_URL: redis://redis:6379/0
+      TERMS_DIR: /terms
+      TERMS_INDEX_DIR: /terms_index
+    volumes:
+      - secrets:/secrets:ro
+      - ./data/terms:/terms:ro                 # 약관 PDF(커밋 안 함 — scripts 의 fetch 로 받음)
+      - ./data/terms_index:/terms_index        # 임베딩 캐시(있으면 hybrid)
+    depends_on:
+      bank:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  hubwork:
+  secrets:

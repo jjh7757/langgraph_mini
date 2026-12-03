@@ -122,7 +122,7 @@ async def lifespan(app: FastAPI):
         )
     _state["orchestration"] = orchestration
     # 운영자 추적 화면(5단계): 은행 백엔드면 은행 A 관리자 API · (설정 있으면) 허브 관리자 API 까지 잇는다.
-    _state["ops"] = TraceAssembler.from_env(orchestration, bank_base_url)
+    _state["ops"] = TraceAssembler.from_env(orchestration, bank_base_url, db_scope=lambda: request_transaction(pool))
     _state["followups"] = build_followups(orchestration)  # 은행 백엔드만(아니면 None — 빈 목록)
 
     # GOOGLE_API_KEY/GEMINI_API_KEY가 없으면 여기서 죽지 않게 함 — DB 마이그레이션이나
