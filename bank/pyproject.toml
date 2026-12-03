@@ -1,0 +1,33 @@
+[project]
+name = "bank-server"
+version = "0.1.0"
+description = "은행 A(코드 901) 서버 — langgraph_mini 에이전트가 부를 HTTP API"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "alembic>=1.16,<2",
+    "asyncpg>=0.30",
+    "fastapi>=0.118",
+    "pwdlib[argon2]>=0.3.1,<1",
+    "pydantic-settings>=2.0,<3",
+    "pyjwt>=2.10,<3",
+    "sqlalchemy[asyncio]>=2.0,<2.1",
+    "uvicorn[standard]>=0.34",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28,<1",
+    "pytest>=8,<10",
+]
+
+[tool.uv.build-backend]
+module-name = "bank_server"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
+
+[build-system]
+requires = ["uv_build>=0.12.17,<0.13.0"]
+build-backend = "uv_build"
