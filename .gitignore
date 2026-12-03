@@ -14,3 +14,6 @@ data/
 
 # API 키 등 비밀값
 .env
+
+# 장애 주입 실험 결과(evals/faults/run.py) — 숫자는 평가/metrics.md 에 옮긴다
+evals/faults/results/

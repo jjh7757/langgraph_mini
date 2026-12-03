@@ -66,6 +66,22 @@ BANK_BASE_URL=http://127.0.0.1:8001 uv run --group eval python -m evals.run_eval
 콘솔 요약 끝의 "4단계 품질 지표"에 틀린 안내 건수(보인 답 · LLM 문장), 승인 카드 금액 불일치 사례 수, 빈 최종 답변 수,
 응답 시간 중앙 / p90 / 최대가 나온다(LangSmith 모드도 같은 요약을 콘솔에 찍는다).
 
+## 장애 주입 실험(4단계 — LLM 없음, 결정적)
+
+```bash
+uv run python -m evals.faults.run --repeat 100 --variant safe        # 설계를 적용한 판
+uv run python -m evals.faults.run --repeat 100 --variant ablated     # 설계를 뺀 판(실험 코드 안에서 부품을 바꿔 끼움)
+uv run python -m evals.faults.run --repeat 5 --only 1,4              # 일부만
+uv run python -m evals.faults.run --table <safe.json> <ablated.json> # 두 결과를 나란히(markdown)
+```
+
+로컬 허브 + SimBank + 은행 A(`hubstack.py`)를 새 DB(`FAULTS_DATABASE_URL`, 기본 `bank_faults_<variant>`)로 띄우고 장애
+7가지를 반복마다 새 계좌에서 돌린다(실제 Orchestration · bankapi · 그래프, LLM 자리만 정해진 tool call). 장애가 끝날 때마다
+허브 정산 회차 → 은행 A 대사(`bank_server.reconcile`) → 회차 확정, 끝에 세 장부(은행 A · 허브 · SimBank)를 읽어 지표를 센다.
+결과 JSON 은 `evals/faults/results/`(커밋하지 않음), 표는 `평가/metrics.md`. 파일: `faults/scenarios.py`(장애 7가지) ·
+`faults/oracle.py`(지표) · `faults/agent.py`(가짜 LLM · 키 기록 · 설계를 뺀 Orchestration) · `faults/ablated_bank.py` ·
+`faults/ablated_parts.py`(설계를 뺀 판의 은행 · 에이전트 부품).
+
 ## 구성
 
 | 파일 | 역할 |
