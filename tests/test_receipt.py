@@ -15,6 +15,7 @@ from langgraph_mini.agent.receipt import (
 from langgraph_mini.card.domain import Card, CardKind, CardStatus
 from langgraph_mini.interbank.domain import InterbankTransfer, InterbankTransferStatus
 from langgraph_mini.orchestration.domain import ActionResult, PendingRequest, PendingStatus, ResultStatus
+from langgraph_mini.orchestration.sentences import RECOVERY_PREFIX
 
 IB_PARAMS = {"from_id": "demo-acc-2", "to_bank": "902", "to_account": "110-123-0001", "amount": 50000,
              "holder_name": "김철수"}
@@ -91,6 +92,16 @@ def test_interbank_pending_with_unknown_transfer_id_still_has_receipt():
     text = build_receipt(_request("interbank.transfer", IB_PARAMS, PendingStatus.PROCESSING,
                                   ActionResult(success=False, value=value, status=ResultStatus.PENDING)))
     assert "50,000원 · 처리 중(완료 아님" in text
+
+
+def test_compose_reply_skips_receipt_already_told_by_recovery_notice():
+    """재시작 복구 안내는 영수증과 같은 결정적 문장 — 같은 요청의 영수증을 다시 붙이지 않는다. 다른 요청 · 일반 답은 그대로."""
+    line = "계좌 이체 · demo-acc-1 → 901-0002-01 김철수 · 30,000원 · 완료"
+    recovery = f"{RECOVERY_PREFIX} 승인 대기 중이던 요청을 이어서 처리했습니다 — {line}"
+    assert compose_reply(recovery, [f"[처리 결과] {line}"]) == recovery
+    other = "[처리 결과] 계좌 이체 · demo-acc-1 → demo-acc-2 · 1,000원 · 완료"
+    assert compose_reply(recovery, [f"[처리 결과] {line}", other]) == f"{recovery}\n\n{other}"
+    assert compose_reply(f"보냈어요 — {line}", [f"[처리 결과] {line}"]) == f"보냈어요 — {line}\n\n[처리 결과] {line}"
 
 
 def test_compose_reply_and_switch(monkeypatch):

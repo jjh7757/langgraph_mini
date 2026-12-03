@@ -1,6 +1,9 @@
 """6단계 다(화면) · 라(같은 문장 함수) — 승인 카드 사람 말 요약, 재시작 복구 안내, 운영자 추적의 "그 요청의 차례",
 웹 화면(받는 사람 501 · 마크다운) 배선. LLM · DB 없음."""
 
+import json
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -14,6 +17,7 @@ from langgraph_mini.account.transaction_repository import MemoryTransactionRepos
 from langgraph_mini.agent.assembly import assemble_orchestration
 from langgraph_mini.agent.confirmation import ConfirmationDecision, _summarize
 from langgraph_mini.agent.graph import RECOVERY_PREFIX, build_graph
+from langgraph_mini.agent.receipt import TurnReceipts
 from langgraph_mini.billing.repository import MemoryBillRepository
 from langgraph_mini.card.reissue_request_repository import MemoryReissueRequestRepository
 from langgraph_mini.card.repository import MemoryCardRepository
@@ -65,6 +69,7 @@ def test_approval_card_is_plain_words_without_internal_names(action, params, lin
 
 
 def test_receipt_recovery_followup_share_one_sentence_and_grader_reads_same_status():
+    pytest.importorskip("agentevals")  # 채점기(evals/evaluators.py)는 eval 그룹 — 기본 실행(CI)에서는 건너뜀
     from evals.evaluators import claims_in
 
     done = _req("account.transfer", {"from_id": "a1", "to_id": "a2", "amount": 20_000},
@@ -135,11 +140,16 @@ def test_recovery_message_is_receipt_sentence_and_is_traced():
     assert first["__interrupt__"][0].value["message"] == "다음 내용을 진행할까요?\n계좌 이체 — 생활비 → 저축, 20,000원"
 
     app2 = build_graph(_LLM([]), orchestration, _Decide("approve"), terms_search=object())  # 재시작(새 그래프)
+    receipts = TurnReceipts(orchestration, "t1", enabled=True)
     result = app2.invoke({"messages": [HumanMessage(content="응 아까 그거 보내")]}, config=config)
     text = result["messages"][-1].content
     assert text == (f"{RECOVERY_PREFIX} 승인 대기 중이던 요청을 이어서 처리했습니다 — "
                     "계좌 이체 · a1 → a2 · 20,000원 · 완료")
     assert "ActionResult(" not in text
+    # 화면(api/app.py) · CLI · 평가가 붙이는 영수증: 복구 안내가 이미 같은 문장이므로 다시 붙이지 않는다(장면 5 의 두 줄 중복)
+    told = receipts.collect()
+    assert told == ["[처리 결과] 계좌 이체 · a1 → a2 · 20,000원 · 완료"]  # 영수증 기록(평가용)은 그대로 만든다
+    assert receipts.reply(text, told) == text
 
     from langgraph_mini.api.ops import TraceAssembler
 
@@ -200,8 +210,47 @@ def test_unsourced_proposal_shows_in_ops_trace_without_card():
 def test_chat_page_skips_501_recipients_and_renders_markdown_safely():
     html = (STATIC / "chat.html").read_text(encoding="utf-8")
     assert "err.status !== 501" in html  # 은행 백엔드의 받는 사람 목록 501 은 알림 없이
-    assert "function renderMarkdown" in html and "escapeHtml(text).split" in html  # 이스케이프 먼저
+    assert "function renderMarkdown" in html and "escapeHtml(clean).split" in html  # 이스케이프 먼저(결과는 아래 node 시험)
     assert "q.textContent = question" in html  # 승인 카드는 글자 그대로(HTML 해석 안 함)
+
+
+_MD_CASES = {
+    # 실제 Gemini 답(사용 장면 확인): 들여 쓴 글머리표는 앞 번호 항목의 하위 목록 — 바깥 번호가 1, 2 로 이어진다
+    "sublist": ("1. **생활비** (계좌번호 ID: `demo-acc-1`)\n    * 잔액: 335,000원\n"
+                "2. **저축** (계좌번호 ID: `demo-acc-2`)\n    * 잔액: 2,035,000원",
+                "<ol><li><strong>생활비</strong> (계좌번호 ID: <code>demo-acc-1</code>)<ul><li>잔액: 335,000원</li></ul></li>"
+                "<li><strong>저축</strong> (계좌번호 ID: <code>demo-acc-2</code>)<ul><li>잔액: 2,035,000원</li></ul></li></ol>"),
+    "sublist_blank_tab": ("1. 가\n    * 하위\n\n2. 나\n\t* 탭 하위\n3. 다",
+                          "<ol><li>가<ul><li>하위</li></ul></li><li>나<ul><li>탭 하위</li></ul></li><li>다</li></ol>"),
+    "code_wins": ("**계좌 `demo-acc-1` 끝** 그리고 `a**b**c`",
+                  "<p><strong>계좌 <code>demo-acc-1</code> 끝</strong> 그리고 <code>a**b**c</code></p>"),
+    "script": ("<script>alert(1)</script>", "<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>"),
+    "html_in_bold": ("**<b>x</b>**", "<p><strong>&lt;b&gt;x&lt;/b&gt;</strong></p>"),
+    "html_in_code": ("`<img src=x onerror=alert(1)>`", "<p><code>&lt;img src=x onerror=alert(1)&gt;</code></p>"),
+    "empty": ("\n\n", ""),
+    "flat": ("- 하나\n- 둘", "<ul><li>하나</li><li>둘</li></ul>"),
+    "para_list_para": ("안내합니다.\n둘째 줄\n\n1. 첫째\n2. 둘째\n\n끝입니다.",
+                       "<p>안내합니다.<br>둘째 줄</p><ol><li>첫째</li><li>둘째</li></ol><p>끝입니다.</p>"),
+    "numbers_continue": ("1. 하나\n문단\n3. 셋", '<ol><li>하나</li></ol><p>문단</p><ol start="3"><li>셋</li></ol>'),
+    "ol_under_ul": ("- 가\n  1. 하위\n- 나", "<ul><li>가<ol><li>하위</li></ol></li><li>나</li></ul>"),
+    "indented_first": ("  - 첫\n  - 둘", "<ul><li>첫</li><li>둘</li></ul>"),
+    "placeholder_chars": ("a0b", "<p>a0b</p>"),  # 코드 자리 표시 글자는 입력에서 지운다
+}
+
+
+def test_chat_page_markdown_renders_sublists_code_and_escapes_html_with_node():
+    """chat.html 의 renderMarkdown 구간(md-begin ~ md-end)을 node 로 그대로 돌린다. node 가 없으면 건너뛴다."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node 없음")
+    html = (STATIC / "chat.html").read_text(encoding="utf-8")
+    source = html[html.index("(md-begin"):html.index("// (md-end)")].split("\n", 1)[1]
+    script = (source + "\nconst cases = JSON.parse(require('fs').readFileSync(0, 'utf8'));\n"
+              "process.stdout.write(JSON.stringify(Object.fromEntries("
+              "Object.entries(cases).map(([k, v]) => [k, renderMarkdown(v)]))));\n")
+    run = subprocess.run([node, "-e", script], input=json.dumps({k: v[0] for k, v in _MD_CASES.items()}),
+                         capture_output=True, text=True, encoding="utf-8", timeout=30, check=True)
+    assert json.loads(run.stdout) == {k: v[1] for k, v in _MD_CASES.items()}
 
 
 def test_pending_result_wording_is_generic():

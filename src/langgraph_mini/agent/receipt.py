@@ -16,7 +16,14 @@ Orchestration 이 돌려준 결과(끝난 요청 기록)이고 LLM 문장과 따
 import os
 
 from ..orchestration.domain import PendingRequest
-from ..orchestration.sentences import RECEIPT_PREFIX, STATUS_TEXT, build_receipt, describe, won  # noqa: F401 — 예전 이름
+from ..orchestration.sentences import (  # noqa: F401 — STATUS_TEXT · describe · won 은 예전 이름
+    RECEIPT_PREFIX,
+    RECOVERY_PREFIX,
+    STATUS_TEXT,
+    build_receipt,
+    describe,
+    won,
+)
 
 RECEIPT_ENV = "LANGGRAPH_MINI_RECEIPT"
 _ON = {"on", "1", "true", "yes"}
@@ -27,12 +34,24 @@ def receipt_enabled(environ=None) -> bool:
 
 
 def compose_reply(llm_text: str, receipts: list[str]) -> str:
-    """LLM 답변 + 영수증. LLM 답변이 비었으면 영수증만."""
+    """LLM 답변 + 영수증. LLM 답변이 비었으면 영수증만. 재시작 복구 안내가 이미 같은 결정적 문장으로 알린 요청의
+    영수증은 다시 붙이지 않는다(_told_by_recovery)."""
     llm_text = (llm_text or "").strip()
+    receipts = [text for text in receipts if not _told_by_recovery(llm_text, text)]
     if not receipts:
         return llm_text
     block = "\n".join(receipts)
     return f"{llm_text}\n\n{block}" if llm_text else block
+
+
+def _told_by_recovery(reply: str, receipt: str) -> bool:
+    """재시작 복구 안내(RECOVERY_PREFIX … — status_line, agent/graph.py)는 LLM 문장이 아니라 영수증과 같은 결정적 문장
+    (orchestration/sentences.recovery_line)이다 — 같은 요청의 영수증 본문(RECEIPT_PREFIX 뒤)으로 끝나면 이미 알렸다.
+    LLM 이 쓴 일반 답에는 적용하지 않는다(LLM 문장의 금액 · 상태는 영수증으로 따로 보여야 하므로)."""
+    if not reply.startswith(RECOVERY_PREFIX) or not receipt.startswith(RECEIPT_PREFIX):
+        return False
+    body = receipt[len(RECEIPT_PREFIX):].strip()
+    return bool(body) and reply.endswith(body)
 
 
 def _sort_key(request: PendingRequest):

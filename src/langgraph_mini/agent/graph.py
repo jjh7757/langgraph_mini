@@ -22,14 +22,12 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
 
-from ..orchestration.sentences import recovery_line
+from ..orchestration.sentences import RECOVERY_PREFIX, recovery_line
 from ..orchestration.service import OrchestrationService
 from .confirmation import classify_confirmation, resume_and_confirm
 from .context import get_context
 from .conversation import bind_conversation, evidence_from_messages
 from .propose_tools import build_tools
-
-RECOVERY_PREFIX = "(재시작 후 이어서 처리)"
 
 SYSTEM_PROMPT = (
     "당신은 은행 업무를 도와주는 어시스턴트입니다.\n\n"

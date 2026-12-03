@@ -11,6 +11,7 @@ from enum import Enum
 from .domain import ActionResult, PendingRequest, PendingStatus
 
 RECEIPT_PREFIX = "[처리 결과]"
+RECOVERY_PREFIX = "(재시작 후 이어서 처리)"  # 재시작 복구 안내의 머리(agent/graph.py 가 recovery_line 앞에 붙임)
 
 STATUS_TEXT = {
     PendingStatus.EXECUTED: "완료",

@@ -341,11 +341,16 @@
     padding: 14px; font-size: 0.88rem;
   }
   .confirm-card .q { margin-bottom: 10px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
-  /* 6단계: 답의 마크다운(굵게 · 목록 · 줄바꿈)을 그린다 — HTML 은 먼저 이스케이프(renderMarkdown) */
+  /* 6단계: 답의 마크다운(굵게 · 코드 · 목록 2단계 · 줄바꿈)을 그린다 — HTML 은 먼저 이스케이프(renderMarkdown) */
   .msg.bot.md { white-space: normal; }
   .msg.bot.md ul, .msg.bot.md ol { margin: 4px 0; padding-left: 20px; }
+  .msg.bot.md li > ul, .msg.bot.md li > ol { margin: 2px 0; }
   .msg.bot.md p { margin: 0 0 6px; }
   .msg.bot.md p:last-child { margin-bottom: 0; }
+  .msg.bot.md code {
+    font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size: 0.85em;
+    background: #eef0f6; padding: 1px 5px; border-radius: 4px;
+  }
   .confirm-card .opt {
     width: 100%; text-align: left; padding: 11px 14px; margin-top: 6px;
     border: 1px solid var(--border); border-radius: 10px; background: white;
@@ -1763,40 +1768,64 @@
   let threadId = null;
   let chatStarted = false;
 
-  // 6단계: 답의 마크다운을 안전하게 — HTML 을 먼저 이스케이프한 뒤 굵게(**) · 목록(- · * · 1.) · 줄바꿈만 태그로 바꾼다.
-  // 링크 · 이미지 · 표 · 원본 HTML 은 그리지 않는다(글자 그대로).
+  // 6단계: 답의 마크다운을 안전하게 — HTML 을 먼저 이스케이프한 뒤 굵게(**) · 인라인 코드(`) · 목록(- · * · 1.,
+  // 들여 쓴 줄은 바로 앞 항목의 하위 목록 — 2단계까지) · 줄바꿈만 태그로 바꾼다.
+  // 링크 · 이미지 · 표 · 원본 HTML 은 그리지 않는다(글자 그대로). (md-begin — tests/test_screens.py 가 node 로 이 구간을 돌림)
+  const MD_HOLD_OPEN = "", MD_HOLD_CLOSE = ""; // 코드 자리 표시(입력에서는 지움)
   function escapeHtml(text) {
     return String(text ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
   function inlineMd(escaped) {
-    return escaped.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/__(.+?)__/g, "<strong>$1</strong>");
+    // 코드가 이긴다: 코드 구간을 먼저 자리 표시로 빼 두고 굵게를 바꾼 뒤 되돌린다(코드 안의 ** 는 그대로, 굵게 안의 코드는 코드).
+    const codes = [];
+    const held = escaped.replace(/`([^`]+)`/g, (_, code) => { codes.push(code); return MD_HOLD_OPEN + (codes.length - 1) + MD_HOLD_CLOSE; });
+    const bold = held.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/__(.+?)__/g, "<strong>$1</strong>");
+    return bold.replace(new RegExp(MD_HOLD_OPEN + "(\\d+)" + MD_HOLD_CLOSE, "g"), (_, i) => `<code>${codes[Number(i)]}</code>`);
   }
   function renderMarkdown(text) {
-    const lines = escapeHtml(text).split(/\r?\n/);
+    const clean = String(text ?? "").replace(new RegExp(`[${MD_HOLD_OPEN}${MD_HOLD_CLOSE}]`, "g"), "");
+    const lines = escapeHtml(clean).split(/\r?\n/);
     const out = [];
-    let list = null; // "ul" | "ol"
+    const open = []; // 열린 목록(바깥 → 하위): { kind, indent } — 열린 목록마다 열린 <li> 가 하나 있다
     let para = [];
+    let blank = false; // 바로 앞 줄이 빈 줄
     const flushPara = () => { if (para.length) { out.push(`<p>${para.join("<br>")}</p>`); para = []; } };
-    const closeList = () => { if (list) { out.push(`</${list}>`); list = null; } };
+    const closeTo = (depth) => { while (open.length > depth) out.push(`</li></${open.pop().kind}>`); };
+    const addItem = (indent, kind, start, body) => {
+      // 바깥 목록의 첫 항목보다 2칸 이상(탭 = 4칸) 더 들여 쓴 줄은 바로 앞 항목의 하위 목록(2단계까지)
+      const depth = open.length && indent >= open[0].indent + 2 ? 1 : 0;
+      closeTo(depth + 1);
+      if (open.length === depth + 1 && open[depth].kind !== kind) closeTo(depth); // 같은 깊이에서 종류가 바뀜
+      if (open.length === depth + 1) {
+        out.push("</li><li>");
+      } else {
+        open.push({ kind, indent });
+        out.push(kind === "ol" && start !== 1 ? `<ol start="${start}"><li>` : `<${kind}><li>`); // 끊겨도 적힌 번호부터
+      }
+      out.push(inlineMd(body));
+    };
     for (const raw of lines) {
       const line = raw.trimEnd();
-      const bullet = line.match(/^\s*[-*•]\s+(.*)$/);
-      const numbered = line.match(/^\s*\d+[.)]\s+(.*)$/);
-      if (bullet || numbered) {
+      const item = line.match(/^([ \t]*)(?:([-*•])|(\d{1,9})[.)])\s+(.*)$/);
+      if (item) {
         flushPara();
-        const kind = bullet ? "ul" : "ol";
-        if (list !== kind) { closeList(); out.push(`<${kind}>`); list = kind; }
-        out.push(`<li>${inlineMd((bullet || numbered)[1])}</li>`);
+        addItem(item[1].replace(/\t/g, "    ").length, item[2] ? "ul" : "ol", item[3] ? Number(item[3]) : 1, item[4]);
+        blank = false;
       } else if (!line.trim()) {
-        flushPara(); closeList();
+        flushPara();
+        blank = true; // 빈 줄만으로는 목록을 닫지 않는다 — 다음 항목이 오면 같은 목록이 이어진다
+      } else if (open.length && !blank && /^[ \t]{2,}/.test(line)) {
+        out.push(`<br>${inlineMd(line.trim())}`); // 목록 항목의 이어지는 줄
       } else {
-        closeList();
+        closeTo(0);
         para.push(inlineMd(line.replace(/^#{1,6}\s+/, "")));
+        blank = false;
       }
     }
-    flushPara(); closeList();
+    flushPara(); closeTo(0);
     return out.join("");
   }
+  // (md-end)
 
   function addMessage(text, who) {
     const div = document.createElement("div");
