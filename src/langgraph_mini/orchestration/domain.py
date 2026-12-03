@@ -40,6 +40,14 @@ class PendingRequest:
     result: ActionResult | None = None  # 종결(EXECUTED/FAILED/REJECTED) 후 채워짐
     created_at: datetime = field(default_factory=datetime.now)
     resolved_at: datetime | None = None
+    # 승인 내용 해시(params_hash.compute_params_hash — action + 정규화한 params 의 SHA-256).
+    # params_hash 는 지금 params 의 해시(propose · revise 때 갱신) — approve() 가 실행 직전 다시
+    # 계산해 다르면 실행하지 않는다(사용자가 본 내용과 실행할 내용이 같은지).
+    # proposed_params_hash 는 처음 제안된 params 의 해시(revise 해도 그대로) — 같은 request_id 로
+    # propose() 가 다시 불렸을 때(interrupt 재개로 tool 이 다시 실행됨) 같은 제안인지 비교한다.
+    # 둘 다 None 이면 이 필드가 생기기 전에 저장된 요청(검사 생략).
+    params_hash: str | None = None
+    proposed_params_hash: str | None = None
 
 
 class NotOwnerError(Exception):
@@ -60,3 +68,13 @@ class PendingRequestNotFoundError(Exception):
 
 class PendingRequestNotPendingError(Exception):
     """이미 처리(승인/거절/완료)된 요청을 다시 approve/reject/revise하려 할 때."""
+
+
+class IdempotencyConflictError(Exception):
+    """같은 request_id(= 멱등 키)인데 내용이 다른 요청 — propose() 에 다른 params 가 오거나,
+    은행이 409 IDEMPOTENCY_KEY_REUSED 를 줄 때. 조용히 앞의 것을 돌려주지 않고 거절한다."""
+
+
+class ApprovalMismatchError(Exception):
+    """승인 대기 중에 params 가 바뀌어(저장된 params_hash 와 다름) 사용자가 본 내용과 실행할 내용이
+    다를 때. approve() 는 실행하지 않고 이 이름으로 구조화된 실패를 돌려준다."""

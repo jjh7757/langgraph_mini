@@ -6,20 +6,34 @@
 10절 "Agent와의 경계" 참고).
 """
 
+import contextlib
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from datetime import datetime
 
 from .actions import ActionSpec, Services
+from .call_context import bind_request_id
 from .completed_repository import CompletedRequestRepository
 from .domain import (
     ActionNotRegisteredError,
     ActionResult,
+    ApprovalMismatchError,
+    IdempotencyConflictError,
     MissingParamsError,
     PendingRequest,
     PendingRequestNotFoundError,
     PendingRequestNotPendingError,
     PendingStatus,
 )
+from .params_hash import compute_params_hash
 from .pending_repository import PendingRepository
+
+# requester_id 를 받아 "이 블록 안의 도메인 호출은 그 사용자로" 를 거는 컨텍스트 매니저를 만드는 함수.
+RequesterScope = Callable[[str], AbstractContextManager]
+
+
+def _no_scope(requester_id: str) -> AbstractContextManager:
+    return contextlib.nullcontext()
 
 
 class OrchestrationService:
@@ -29,11 +43,19 @@ class OrchestrationService:
         services: Services,
         pending_repo: PendingRepository,
         completed_repo: CompletedRequestRepository,
+        *,
+        requester_scope: RequesterScope | None = None,
     ) -> None:
+        """requester_scope: 소유권 검사 · 실행(도메인 서비스 호출)을 감쌀 "요청자 범위". 메모리 · JSON ·
+        SQL 백엔드는 필요 없어 생략(아무것도 안 함). 은행 백엔드는 그 요청자의 은행 토큰을 contextvar 에
+        거는 함수를 넘긴다(bankapi/session.py) — Services 는 프로세스에 하나라 호출마다 누가 부르는지
+        모르므로, requester 를 아는 이 클래스의 입구(query · propose · revise · approve)에서 건다.
+        approve 는 저장된 request.requester_id(제안한 사람)로 건다."""
         self._actions = actions
         self._services = services
         self._pending_repo = pending_repo
         self._completed_repo = completed_repo
+        self._requester_scope = requester_scope or _no_scope
 
     def query(self, action: str, params: dict, requester_id: str):
         """조회형. 승인 없이 바로 실행.
@@ -45,8 +67,9 @@ class OrchestrationService:
         """
         spec = self._get_spec(action)
         self._check_required_params(action, spec, params)
-        spec.verify_owner(params, requester_id)
-        return spec.execute(params, self._services)
+        with self._requester_scope(requester_id):
+            spec.verify_owner(params, requester_id)
+            return spec.execute(params, self._services)
 
     def propose(
         self, action: str, params: dict, requester_id: str, thread_id: str, request_id: str
@@ -56,23 +79,31 @@ class OrchestrationService:
            이미 끝난 요청은 다시 안 만듦)
         2) pending_repo에 같은 request_id가 이미 있으면(아직 미승인) 그것도 그대로 반환
            (재제안으로 덮어쓰지 않음 — LangGraph가 같은 노드를 다시 지날 수 있어서)
+           1)·2) 모두 처음 제안과 action · params 가 같을 때만(proposed_params_hash 비교 — revise 로
+           params 가 바뀌었어도 tool 재실행은 처음 인자 그대로 오므로 처음 제안과 비교한다).
+           다르면 IdempotencyConflictError — 같은 키로 다른 내용을 조용히 넘기지 않는다.
         3) ACTIONS에서 spec 조회 (없으면 ActionNotRegisteredError)
         4) required_params 확인 (없으면 MissingParamsError — "불완전한 요청" 안전망)
         5) spec.verify_owner(params, requester_id) — 실패 시 NotOwnerError
            (여기서 막히면 PendingRequest 자체를 안 만듦)
-        6) 새 PendingRequest(status=PENDING) 만들어 pending_repo에 save, 반환
+        6) 새 PendingRequest(status=PENDING, params_hash = proposed_params_hash) 만들어
+           pending_repo에 save, 반환
         """
+        proposed_hash = compute_params_hash(action, params)
         completed = self._completed_repo.find_by_request_id(request_id)
         if completed is not None:
+            self._ensure_same_proposal(completed, proposed_hash)
             return completed
 
         existing_pending = self._find_pending_if_exists(request_id)
         if existing_pending is not None:
+            self._ensure_same_proposal(existing_pending, proposed_hash)
             return existing_pending
 
         spec = self._get_spec(action)
         self._check_required_params(action, spec, params)
-        spec.verify_owner(params, requester_id)
+        with self._requester_scope(requester_id):
+            spec.verify_owner(params, requester_id)
 
         request = PendingRequest(
             request_id=request_id,
@@ -80,6 +111,8 @@ class OrchestrationService:
             requester_id=requester_id,
             action=action,
             params=params,
+            params_hash=proposed_hash,
+            proposed_params_hash=proposed_hash,
         )
         self._pending_repo.save(request)
         return request
@@ -90,7 +123,8 @@ class OrchestrationService:
         2) status != PENDING이면 PendingRequestNotPendingError (이미 끝난 건 못 고침)
         3) request.params를 new_params로 부분 병합(update) — 언급 안 된 필드는 유지
         4) spec.verify_owner(병합된 params, requester_id) 재검증 (대상 자체가 바뀔 수도 있음)
-        5) save 후 반환 — Agent가 이걸로 전체 내용을 다시 보여주고 재승인 받음
+        5) params_hash 갱신(proposed_params_hash 는 그대로), save 후 반환 — Agent가 이걸로 전체
+           내용을 다시 보여주고 재승인 받음
         """
         request = self._pending_repo.find_by_id(request_id)
         if request.status is not PendingStatus.PENDING:
@@ -98,9 +132,11 @@ class OrchestrationService:
 
         merged_params = {**request.params, **new_params}
         spec = self._get_spec(request.action)
-        spec.verify_owner(merged_params, requester_id)
+        with self._requester_scope(requester_id):
+            spec.verify_owner(merged_params, requester_id)
 
         request.params = merged_params
+        request.params_hash = compute_params_hash(request.action, merged_params)
         self._pending_repo.save(request)
         return request
 
@@ -108,7 +144,10 @@ class OrchestrationService:
         """실행형 2단계 — 사용자가 승인한 뒤 실제로 실행.
         1) pending_repo.find_by_id(request_id) — 없으면 PendingRequestNotFoundError
         2) status != PENDING이면 PendingRequestNotPendingError
-        3) spec.execute(request.params, self._services) 호출
+        2-1) 실행 직전 params_hash 를 다시 계산해 저장된 값과 다르면(승인 대기 중 params 가 바뀜)
+           실행하지 않고 ApprovalMismatchError 로 구조화된 실패(status=FAILED)
+        3) spec.execute(request.params, self._services) 호출 — 요청자 범위(request.requester_id)와
+           현재 request_id(call_context — 은행 Idempotency-Key 의 근거) 안에서
            - 성공: ActionResult(success=True, value=결과), status=EXECUTED
            - 도메인 예외 발생: ActionResult(success=False, error_type=.., error_message=..),
              status=FAILED (도메인 예외 종류가 수십 가지라 여기서만 의도적으로 넓게 잡음 —
@@ -123,16 +162,27 @@ class OrchestrationService:
             raise PendingRequestNotPendingError(request_id)
 
         spec = self._get_spec(request.action)
-        try:
-            value = spec.execute(request.params, self._services)
-        except Exception as exc:  # noqa: BLE001 — 의도적으로 넓게 잡음(위 docstring 참고)
+        current_hash = compute_params_hash(request.action, request.params)
+        if request.params_hash is not None and current_hash != request.params_hash:
+            mismatch = ApprovalMismatchError(request_id)
             result = ActionResult(
-                success=False, error_type=type(exc).__name__, error_message=str(exc)
+                success=False,
+                error_type=type(mismatch).__name__,
+                error_message="승인받은 내용과 실행할 내용이 달라 실행하지 않았습니다.",
             )
             request.status = PendingStatus.FAILED
         else:
-            result = ActionResult(success=True, value=value)
-            request.status = PendingStatus.EXECUTED
+            try:
+                with bind_request_id(request.request_id), self._requester_scope(request.requester_id):
+                    value = spec.execute(request.params, self._services)
+            except Exception as exc:  # noqa: BLE001 — 의도적으로 넓게 잡음(위 docstring 참고)
+                result = ActionResult(
+                    success=False, error_type=type(exc).__name__, error_message=str(exc)
+                )
+                request.status = PendingStatus.FAILED
+            else:
+                result = ActionResult(success=True, value=value)
+                request.status = PendingStatus.EXECUTED
 
         request.result = result
         request.resolved_at = datetime.now()
@@ -170,6 +220,21 @@ class OrchestrationService:
         """후속 결과 조회("아까 이체가 됐어?"). completed_repo.find_by_thread_id 그대로
         위임 — 각 PendingRequest.status/result로 성공/실패/거절 여부와 처리 내용을 알 수 있음."""
         return self._completed_repo.find_by_thread_id(thread_id)
+
+    def find_request(self, request_id: str) -> PendingRequest | None:
+        """request_id 로 끝난 요청(우선) 또는 대기 요청을 찾는다. 없으면 None.
+        tool 이 interrupt 재개로 다시 실행될 때 처음 제안 내용을 다시 쓰려고 쓴다
+        (confirm_conditional_transfer 가 이체액을 다시 계산하지 않도록)."""
+        completed = self._completed_repo.find_by_request_id(request_id)
+        if completed is not None:
+            return completed
+        return self._find_pending_if_exists(request_id)
+
+    @staticmethod
+    def _ensure_same_proposal(request: PendingRequest, proposed_hash: str) -> None:
+        expected = request.proposed_params_hash or request.params_hash
+        if expected is not None and expected != proposed_hash:
+            raise IdempotencyConflictError(request.request_id)
 
     def _get_spec(self, action: str) -> ActionSpec:
         spec = self._actions.get(action)

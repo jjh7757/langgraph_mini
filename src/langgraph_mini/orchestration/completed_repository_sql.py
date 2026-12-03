@@ -19,7 +19,7 @@ class SqlCompletedRequestRepository:
         row = conn.execute(
             """
             SELECT request_id, thread_id, requester_id, action, params, status, result,
-                   created_at, resolved_at
+                   created_at, resolved_at, params_hash, proposed_params_hash
             FROM completed_requests WHERE request_id = %s
             """,
             (request_id,),
@@ -31,7 +31,7 @@ class SqlCompletedRequestRepository:
         rows = conn.execute(
             """
             SELECT request_id, thread_id, requester_id, action, params, status, result,
-                   created_at, resolved_at
+                   created_at, resolved_at, params_hash, proposed_params_hash
             FROM completed_requests WHERE thread_id = %s
             """,
             (thread_id,),
@@ -44,13 +44,15 @@ class SqlCompletedRequestRepository:
             """
             INSERT INTO completed_requests
                 (request_id, thread_id, requester_id, action, params, status, result,
-                 created_at, resolved_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                 created_at, resolved_at, params_hash, proposed_params_hash)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (request_id) DO UPDATE
                 SET status = EXCLUDED.status,
                     params = EXCLUDED.params,
                     result = EXCLUDED.result,
-                    resolved_at = EXCLUDED.resolved_at
+                    resolved_at = EXCLUDED.resolved_at,
+                    params_hash = EXCLUDED.params_hash,
+                    proposed_params_hash = EXCLUDED.proposed_params_hash
             """,
             (
                 request.request_id,
@@ -62,6 +64,8 @@ class SqlCompletedRequestRepository:
                 Jsonb(codec.encode(request.result)) if request.result is not None else None,
                 request.created_at,
                 request.resolved_at,
+                request.params_hash,
+                request.proposed_params_hash,
             ),
         )
 
@@ -77,6 +81,8 @@ def _to_request(row) -> PendingRequest:
         result,
         created_at,
         resolved_at,
+        params_hash,
+        proposed_params_hash,
     ) = row
     return PendingRequest(
         request_id=request_id,
@@ -88,4 +94,6 @@ def _to_request(row) -> PendingRequest:
         result=codec.decode(result) if result is not None else None,
         created_at=created_at,
         resolved_at=resolved_at,
+        params_hash=params_hash,
+        proposed_params_hash=proposed_params_hash,
     )

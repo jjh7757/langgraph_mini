@@ -182,6 +182,18 @@ def build_tools(orchestration: OrchestrationService, confirmation_llm) -> list:
         """출금 계좌에 remaining_balance만 남기고 나머지 전부를 이체합니다(조건부 이체 실행).
         실행 전 사용자 승인이 필요합니다. 이체액은 이 tool이 실행 시점에 다시 계산합니다."""
         ctx = get_context(config)
+        # interrupt 재개로 이 tool 이 다시 실행되면(같은 tool_call_id) 이체액을 다시 계산하지 않고
+        # 처음 제안(사용자에게 보여 준 quote)을 그대로 쓴다 — 그 사이 잔액이 바뀌었으면 approve 가
+        # StaleConditionalTransferError 로 알린다. 다시 계산하면 같은 request_id 에 다른 params 가 되어
+        # propose() 가 IdempotencyConflictError 를 낸다.
+        existing = orchestration.find_request(tool_call_id)
+        if existing is not None and "quote" in existing.params:
+            return _propose(
+                "account.confirm_conditional_transfer",
+                {"quote": existing.params["quote"]},
+                tool_call_id,
+                config,
+            )
         condition = TransferCondition(remaining_balance=remaining_balance)
         try:
             quote = orchestration.query(

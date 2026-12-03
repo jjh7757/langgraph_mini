@@ -68,6 +68,12 @@ CREATE TABLE IF NOT EXISTS completed_requests (
     status        VARCHAR(10) NOT NULL,
     result        JSONB,
     created_at    TIMESTAMP NOT NULL,
-    resolved_at   TIMESTAMP
+    resolved_at   TIMESTAMP,
+    params_hash          TEXT,
+    proposed_params_hash TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_completed_requests_thread_id ON completed_requests (thread_id);
+-- 승인 내용 해시(orchestration/params_hash.py). 이 칸이 생기기 전에 만든 테이블에도 붙도록
+-- (CREATE TABLE IF NOT EXISTS 는 기존 테이블에 칸을 더하지 않으므로) 따로 더한다. 비어 있으면 검사 생략.
+ALTER TABLE completed_requests ADD COLUMN IF NOT EXISTS params_hash TEXT;
+ALTER TABLE completed_requests ADD COLUMN IF NOT EXISTS proposed_params_hash TEXT;
