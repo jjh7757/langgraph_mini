@@ -76,11 +76,12 @@ demo-acc-2 `901-0001-02`, demo-acc-3 `901-0002-01`, demo-acc-4 `901-0003-01`, (S
 | | GET | `/reissue-requests/{id}` | 🔒 | 재발급 신청 한 건 *(도구에 맞춰 더함)* |
 | | PATCH | `/reissue-requests/{id}` | 🔒🔑 | 배송지 변경 `{delivery_address}` |
 | | POST | `/reissue-requests/{id}/cancel` | 🔒🔑 | 재발급 신청 취소 *(도구에 맞춰 더함)* |
+| transfers *(6단계)* | POST | `/transfers/inquiry` | 🔒 | 같은 은행 계좌번호 → 받는 사람 `{to_account}` → `{account_id, account_number, holder_name}`. 번호를 알아야 그 한 계좌만(남의 계좌 목록 · 잔액은 안 줌). 없으면 404 `ACCOUNT_NOT_FOUND`, 형식이 틀리면 422 `INVALID_ACCOUNT_NUMBER` |
 | bills | GET | `/bills?status=unpaid` | 🔒 | 청구서(납기 빠른 순). `status` = `unpaid` · `paid` · 생략(전부) |
 | | POST | `/bills/{id}/pay` | 🔒🔑 | 단건 납부 `{account_id}` |
 | | POST | `/bills/pay-all` | 🔒🔑 | 일괄 납부 `{account_id, bill_ids?}`(생략하면 내 미납 전부) |
 | | GET | `/bills/{id}` | 🔒 | 청구서 한 건(없음 404 · 남의 것 403) *(2단계: 에이전트 승인 전 소유권 확인용으로 더함)* |
-| interbank *(3단계)* | POST | `/interbank/inquiry` | 🔒 | 다른 은행 받는 사람 이름 `{to_bank, to_account}` → `{holder_name}`(허브 3.2). 자기 은행 코드면 400 `SAME_BANK` |
+| interbank *(3단계)* | POST | `/interbank/inquiry` | 🔒 | 다른 은행 받는 사람 이름 `{to_bank, to_account}` → `{holder_name}`(허브 3.2). 자기 은행 코드면 400 `SAME_BANK`, 계좌번호 형식이 틀리면 허브에 묻기 전에 422 `INVALID_ACCOUNT_NUMBER` *(6단계)* |
 | | POST | `/interbank/transfers` | 🔒🔑 | 다른 은행으로 보내기 `{from_account_id, to_bank, to_account, amount, expected_holder_name, memo?}` → 지금 상태(200 `COMPLETED` · 200 `FAILED`(되돌림 완료) · 202 `PENDING`) |
 | | GET | `/interbank/transfers/{transfer_id}` | 🔒 | 다른 은행 이체 한 건(본인 것만, 남의 것 403) |
 
@@ -114,6 +115,7 @@ demo-acc-2 `901-0001-02`, demo-acc-3 `901-0002-01`, demo-acc-4 `901-0003-01`, (S
 | `IDEMPOTENCY_KEY_REUSED` | 409 | 같은 키 + 다른 요청 |
 | `VALIDATION_ERROR` | 422 | 형식 |
 | `SAME_BANK` | 400 | 다른 은행 이체 · 조회인데 받는 은행이 이 은행 |
+| `INVALID_ACCOUNT_NUMBER` *(6단계)* | 422 | 계좌번호 형식이 아님(숫자 · 하이픈 · 공백, 숫자 6~20자리) — 수취 조회 · 다른 은행 보내기 · 같은 은행 수취 조회. 허브 · 받는 은행에 묻기 전에 |
 | `RECIPIENT_NOT_FOUND` / `BANK_NOT_FOUND` / `RECIPIENT_INACTIVE` | 404 / 404 / 400 | 허브 수취 조회: 받는 계좌 없음 · 없는 은행 코드 · 해지 · 정지 계좌 |
 | `HOLDER_CHANGED` | 409 | 보내기 직전 다시 조회한 예금주가 `expected_holder_name`(승인 카드의 이름)과 다름 — 돈 안 움직임 |
 | `HUB_UNAVAILABLE` · `RECEIVER_UNAVAILABLE` · `HUB_REJECTED` | 502 | 허브 연결 실패 · 응답 서명 틀림 · 받는 은행 무응답(수취 조회) · 허브가 요청을 거절 |
@@ -150,7 +152,9 @@ demo-acc-2 `901-0001-02`, demo-acc-3 `901-0002-01`, demo-acc-4 `901-0003-01`, (S
 | GET | `/v1/_test/interbank/ledger` | 돈의 합 확인용: 사용자 계좌 합 · 중간 계정 · 보낸 이체(상태별) · 받은 입금 |
 
 `BANK_TEST_CRASH_AFTER_DEBIT=1`(시험 엔드포인트가 켜져 있을 때만 들음): 다른 은행 이체에서 출금을 커밋한 직후, 허브를
-부르기 전에 프로세스를 끝낸다(장애 흉내 — 재시작한 확인 작업이 같은 transfer_id 로 마무리하는지 보는 시험용).
+부르기 전에 프로세스를 끝낸다(장애 흉내 — 재시작한 확인 작업이 같은 transfer_id 로 마무리하는지 보는 시험용). 6단계부터
+같은 은행 이체(`POST /transfers`)도 이체 · 멱등 키 행을 커밋한 직후 · 응답 전에 끝낸다(에이전트가 답을 못 받음 → 같은
+키로 다시 물어 확정하는지 — 장애 주입 3 의 같은 은행 판).
 
 ## 은행 백엔드로 실행하기(2단계 — 에이전트를 이 서버에 연결)
 

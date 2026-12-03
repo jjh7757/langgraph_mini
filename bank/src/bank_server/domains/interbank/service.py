@@ -58,9 +58,12 @@ from bank_server.domains.interbank.models import (
     InternalAccount,
 )
 from bank_server.domains.interbank.schemas import (
+    ACCOUNT_DIGITS_MAX,
+    ACCOUNT_DIGITS_MIN,
     InquiryResponse,
     InterbankTransferCreate,
     InterbankTransferResponse,
+    is_account_number,
 )
 from bank_server.domains.transfers.service import transfer_service
 from bank_server.domains.users.models import User
@@ -101,6 +104,15 @@ def _same_bank() -> BadRequestException:
     return BadRequestException(
         "같은 은행 계좌로는 다른 은행 이체를 쓸 수 없습니다. 은행 안 이체(POST /v1/transfers)를 쓰세요.",
         code="SAME_BANK",
+    )
+
+
+def invalid_account_number(value: str) -> ApiException:
+    return ApiException(
+        status_code=422,
+        code="INVALID_ACCOUNT_NUMBER",
+        message=f"계좌번호 형식이 아닙니다('{value[:30]}') — 숫자와 하이픈으로 된 숫자 "
+        f"{ACCOUNT_DIGITS_MIN}~{ACCOUNT_DIGITS_MAX}자리여야 합니다.",
     )
 
 
@@ -177,6 +189,8 @@ class InterbankService:
     async def inquiry(self, to_bank: str, to_account: str) -> InquiryResponse:
         if to_bank == get_settings().bank_code:
             raise _same_bank()
+        if not is_account_number(to_account):  # 6단계: 허브 · 받는 은행에 묻기 전에
+            raise invalid_account_number(to_account)
         try:
             reply = await hub.call("POST", "/v1/inquiry", {"to_bank": to_bank, "to_account": to_account})
         except HubNotConfigured:

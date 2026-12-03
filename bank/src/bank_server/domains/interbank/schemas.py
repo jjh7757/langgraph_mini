@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 from typing import Annotated
 
@@ -7,6 +8,19 @@ from bank_server.domains.transfers.schemas import AccountId, Amount
 
 BankCode = Annotated[str, Field(pattern=r"^\d{3}$")]
 AccountNumber = Annotated[str, Field(min_length=1, max_length=50)]
+
+# 계좌번호 형식(6단계): 숫자 · 하이픈 · 공백만, 숫자로 시작 · 끝, 숫자 6 ~ 20자리. 수취 조회 · 보내기는 허브 · 받는 은행에
+# 묻기 전에 이 형식부터 본다(받는 쪽 가짜 은행이 아무 번호에나 이름을 주는 것에 기대지 않게). 에이전트 쪽
+# langgraph_mini/orchestration/provenance.is_account_number 와 같은 규칙.
+ACCOUNT_DIGITS_MIN, ACCOUNT_DIGITS_MAX = 6, 20
+_ACCOUNT_FORMAT = re.compile(r"^\d+(?:[- ]\d+)*$")
+
+
+def is_account_number(value: str) -> bool:
+    text = (value or "").strip()
+    if not _ACCOUNT_FORMAT.match(text):
+        return False
+    return ACCOUNT_DIGITS_MIN <= sum(ch.isdigit() for ch in text) <= ACCOUNT_DIGITS_MAX
 HolderName = Annotated[str, Field(min_length=1, max_length=50)]
 
 
