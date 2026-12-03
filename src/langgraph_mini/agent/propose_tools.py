@@ -32,11 +32,12 @@ from ..card.domain import CardNotFoundError, DeliveryAddress, ReissueRequestNotF
 from ..interbank.domain import (
     InterbankNotSupportedError,
     InterbankSameBankError,
+    InvalidAccountNumberError,
     RecipientNameMismatchError,
     RecipientNotFoundError,
 )
 from ..orchestration.domain import ActionResult, NotOwnerError
-from ..orchestration.provenance import UnsourcedValueError
+from ..orchestration.provenance import UnsourcedValueError, is_account_number
 from ..orchestration.service import OrchestrationService
 from .confirmation import propose_and_confirm
 from .context import get_context
@@ -118,13 +119,17 @@ def _revision_note(requested: dict, executed: dict) -> str | None:
 _INTERBANK_QUERY_ERRORS = (
     InterbankNotSupportedError,
     InterbankSameBankError,
+    InvalidAccountNumberError,
     RecipientNotFoundError,
     NotOwnerError,
     AccountNotFoundError,
     BankApiError,
 )
 _INTERBANK_ERROR_MESSAGES: dict[type[Exception], str] = {
-    InterbankSameBankError: "받는 은행이 내 은행입니다 — 은행 안 이체(transfer_money)를 쓰세요.",
+    # 6단계: 같은 은행 길로 안내 — transfer_money 가 계좌번호를 받아 같은 은행 수취 조회 → 승인 카드(이름)까지 간다.
+    InterbankSameBankError: "받는 은행이 내 은행(같은 은행)입니다 — 다른 은행 이체가 아니라 같은 은행 이체입니다. "
+    "transfer_money 의 to_id 에 사용자가 말한 계좌번호를 그대로 넣으면 받는 사람 이름을 확인해 승인 카드를 띄웁니다.",
+    InvalidAccountNumberError: "계좌번호 형식이 아닙니다(숫자와 하이픈). 사용자에게 받는 계좌번호를 물어보세요.",
     RecipientNotFoundError: "받는 은행에 그 계좌가 없습니다. 은행 코드와 계좌번호를 확인하세요.",
     NotOwnerError: "본인 소유가 아니어서 처리할 수 없습니다.",
     AccountNotFoundError: "계좌를 찾을 수 없습니다.",
@@ -240,13 +245,23 @@ def build_tools(
         tool_call_id: Annotated[str, InjectedToolCallId],
         config: RunnableConfig,
     ) -> str:
-        """한 계좌에서 다른 계좌로 정해진 금액을 이체합니다. 실행 전 사용자 승인이 필요합니다."""
-        return _propose(
-            "account.transfer",
-            {"from_id": from_id, "to_id": to_id, "amount": amount},
-            tool_call_id,
-            config,
-        )
+        """한 계좌에서 같은 은행의 다른 계좌로 정해진 금액을 이체합니다. to_id 에는 계좌 id(내 계좌는 get_my_accounts 로
+        찾은 id) 또는 사용자가 말한 같은 은행 계좌번호(예: 901-0002-01)를 넣습니다 — 계좌번호면 받는 사람 이름을 확인해
+        승인 카드에 보여 줍니다. 실행 전 사용자 승인이 필요합니다."""
+        params = {"from_id": from_id, "to_id": to_id, "amount": amount}
+        if is_account_number(to_id):
+            # 6단계(나-1): 같은 은행 계좌번호 → 수취 조회(이름 · 계좌 id). 승인 카드에 이름, 실행은 계좌 id 로.
+            # interrupt 재개로 다시 실행되면 같은 번호를 다시 조회한다(같은 번호 → 같은 id · 이름 → 같은 제안).
+            ctx = get_context(config)
+            try:
+                found = orchestration.query("interbank.inquire_same_bank", {"to_account": to_id}, ctx.requester_id)
+            except AccountNotFoundError:
+                return "실패(AccountNotFoundError): 이 은행에 그 계좌번호가 없습니다. 사용자에게 계좌번호를 확인하세요."
+            except _INTERBANK_QUERY_ERRORS as exc:
+                return _format_interbank_error(exc)
+            params = {"from_id": from_id, "to_id": found.account_id, "amount": amount,
+                      "to_account": found.to_account, "holder_name": found.holder_name}
+        return _propose("account.transfer", params, tool_call_id, config)
 
     @tool
     def confirm_conditional_transfer(

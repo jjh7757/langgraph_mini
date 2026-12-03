@@ -224,3 +224,16 @@ def test_json_followup_repository_marks_once(tmp_path):
     assert again.find_waiting("t1") == [] and again.mark_delivered("r1", "끝") is False
     raw = json.loads((tmp_path / "followups.json").read_text(encoding="utf-8"))
     assert raw["r1"]["fields"]["message"] == "끝"
+
+
+def test_memory_backend_transfer_by_account_number_says_not_supported_without_card():
+    """6단계 나-1: transfer_money 의 to_id 가 계좌번호면 같은 은행 수취 조회를 거친다 — 메모리 백엔드는 지원 안 함(카드 없음)."""
+    orchestration = _memory_orchestration()
+    tools = {t.name: t for t in build_tools(orchestration, _Approve(), include_interbank=True)}
+    msg = tools["transfer_money"].invoke(
+        {"type": "tool_call", "id": "c1", "name": "transfer_money",
+         "args": {"from_id": "a1", "to_id": "901-0002-01", "amount": 1}},
+        config=CONFIG,
+    )
+    assert msg.content.startswith("실패(InterbankNotSupportedError)")
+    assert orchestration.get_pending("t1") == []

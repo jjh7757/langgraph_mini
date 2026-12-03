@@ -250,6 +250,12 @@ def build_actions(repos: Repos) -> dict[str, ActionSpec]:
             verify_owner=lambda p, rid: None,  # 남의 계좌 이름 조회가 목적(돈은 안 움직임). 사용자 토큰으로 부른다
             execute=lambda p, services: services.interbank.inquire_recipient(p["to_bank"], p["to_account"]),
         ),
+        # 같은 은행 계좌번호 → 받는 사람 이름 · 계좌 id(6단계). transfer_money 가 to_id 에 계좌번호를 받으면 부른다.
+        "interbank.inquire_same_bank": ActionSpec(
+            required_params=["to_account"],
+            verify_owner=lambda p, rid: None,  # 번호를 아는 계좌 하나의 이름 조회(돈은 안 움직임). 사용자 토큰으로 부른다
+            execute=lambda p, services: services.interbank.inquire_same_bank(p["to_account"]),
+        ),
         # 후속 확인용(followups) — 챗봇 tool 로는 두지 않는다. 남의 이체면 은행이 403 → NotOwnerError.
         "interbank.get_transfer": ActionSpec(
             required_params=["transfer_id"],

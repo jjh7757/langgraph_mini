@@ -218,6 +218,7 @@ BANK_TEST_SERVER=1 uv run --group eval pytest -q tests/test_evals_harness_bank.p
 | `IDEMPOTENCY_KEY_REUSED` | `IdempotencyConflictError` |
 | `SAME_BANK` · `RECIPIENT_NOT_FOUND` · `HOLDER_CHANGED` *(3단계)* | `InterbankSameBankError` · `RecipientNotFoundError` · `RecipientHolderChangedError` |
 | `INTERBANK_TRANSFER_FORBIDDEN` *(3단계)* | `NotOwnerError` |
+| `INVALID_ACCOUNT_NUMBER` *(6단계)* | `InvalidAccountNumberError` |
 | `VALIDATION_ERROR`(422 — 금액 0 이하 · 별명 길이) | `ValueError`(원본 도메인과 같음) |
 | 그 밖(`PER_TRANSFER_LIMIT_EXCEEDED` · `DAILY_LIMIT_EXCEEDED` · 401 · 5xx · 연결 실패 `BANK_UNAVAILABLE` 등) | `BankApiError(code, message)` |
 
@@ -233,7 +234,7 @@ BANK_TEST_SERVER=1 uv run --group eval pytest -q tests/test_evals_harness_bank.p
 | 도구 | API | 비고 |
 |---|---|---|
 | `rename_account` | `PATCH /accounts/{id}` `{nickname}` | |
-| `transfer_money` | `POST /transfers` | |
+| `transfer_money` | `POST /transfers` | 6단계: `to_id` 가 계좌번호(예: `901-0002-01`)면 먼저 `POST /transfers/inquiry` 로 받는 사람 이름 · 계좌 id 를 받아 승인 카드에 이름을 보이고 그 id 로 이체 |
 | `calculate_conditional_transfer` | `GET /accounts/{from_id}` → 이체액 = 잔액 − remaining_balance | 서버 엔드포인트 없음(지시서). 0 이하면 에이전트가 "필요 없음" 안내 |
 | `confirm_conditional_transfer` | 위 계산 → `POST /transfers` + `expected_from_balance`=계산 때 잔액 | 잔액이 바뀌었으면 409 `BALANCE_CHANGED` → 다시 계산 · 승인 |
 | `transfer_split` | `POST /transfers/split` | |
@@ -254,7 +255,7 @@ BANK_TEST_SERVER=1 uv run --group eval pytest -q tests/test_evals_harness_bank.p
 | `get_reissue_request` | `GET /reissue-requests/{id}` | 지시서 목록에 없어 더함 |
 | `get_reissue_requests_by_card` | `GET /cards/{id}/reissue-requests` | |
 | `get_my_unpaid_bills` | `GET /bills?status=unpaid` | |
-| `inquire_recipient` *(3단계)* | `POST /interbank/inquiry` | 조회형(승인 없음). 받는 사람 이름 |
+| `inquire_recipient` *(3단계)* | `POST /interbank/inquiry` | 조회형(승인 없음). 받는 사람 이름. 받는 은행이 이 은행(901)이면 "같은 은행 이체 — transfer_money 에 계좌번호" 안내 *(6단계)* |
 | `transfer_to_other_bank` *(3단계)* | `POST /interbank/transfers` (`expected_holder_name` = holder_name) | 실행형. 승인 카드에 은행 · 계좌 · 이름 · 금액. 202 `PENDING` → 결과 "처리 중"(D2) + 후속 확인 거리, 200 `FAILED` → `InterbankTransferFailedError` |
 
 4단계: 다른 은행 이체를 은행에 보냈는데 답을 못 받으면(연결 끊김 · 타임아웃 · 재시도 끝까지 이유 없는 5xx — 은행이 출금을

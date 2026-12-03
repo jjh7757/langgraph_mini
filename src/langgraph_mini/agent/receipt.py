@@ -84,6 +84,8 @@ def _transfer_parts(request: PendingRequest) -> list[str]:
     if outs:  # 실제 처리 값(은행 · 도메인 결과)이 원천
         amount = sum(_get(t, "amount", 0) for t in outs)
         to_id = _get(outs[0], "counterpart_id") or to_id
+    if p.get("to_account"):  # 6단계: 같은 은행 계좌번호로 보낸 이체 — 번호와 받는 사람 이름
+        return [f"{from_id} → {p['to_account']} {p.get('holder_name') or ''}".rstrip(), won(amount)]
     return [f"{from_id} → {to_id}", won(amount)]
 
 

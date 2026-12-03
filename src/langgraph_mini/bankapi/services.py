@@ -20,6 +20,7 @@ from ..interbank.domain import (
     InterbankTransferFailedError,
     InterbankTransferStatus,
     RecipientInfo,
+    SameBankRecipient,
     in_progress,
 )
 from ..orchestration.call_context import bind_request_id, current_request_id
@@ -267,6 +268,12 @@ class BankInterbankService:
     def inquire_recipient(self, to_bank: str, to_account: str) -> RecipientInfo:
         data = self._client.query_post("/v1/interbank/inquiry", {"to_bank": to_bank, "to_account": to_account})
         return RecipientInfo(to_bank=data["to_bank"], to_account=data["to_account"], holder_name=data["holder_name"])
+
+    def inquire_same_bank(self, to_account: str) -> SameBankRecipient:
+        """같은 은행 계좌번호 수취 조회(6단계, POST /v1/transfers/inquiry) — 이름 · 계좌 id. 상태를 바꾸지 않는다."""
+        data = self._client.query_post("/v1/transfers/inquiry", {"to_account": to_account})
+        return SameBankRecipient(account_id=data["account_id"], to_account=data["account_number"],
+                                 holder_name=data["holder_name"])
 
     def _post(self, from_id: str, to_bank: str, to_account: str, amount: int, holder_name: str):
         return self._client.execute(
