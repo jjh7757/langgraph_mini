@@ -63,16 +63,31 @@ SYSTEM_PROMPT = (
     "이름을 알려 주며 그 사람에게 보낼지 먼저 물어보세요.\n"
     "8. transfer_to_other_bank 결과가 \"처리 중\"이면 완료라고 말하지 마세요 — 아직 처리 중이며 결과가 "
     "확정되면 알려 드린다고만 안내하세요."
+    # ── 5단계: 약관 · 상품 질문 규칙(위 문장은 그대로 두고 덧붙임) ──
+    "\n\n약관 · 상품 질문 규칙:\n"
+    "9. 예금 · 적금 · 전자금융(인터넷 · 모바일뱅킹) 약관이나 상품 조건을 물으면 search_terms로 찾아 답하세요. 이런 "
+    "질문에는 계좌 · 카드 · 청구서 · 이체 tool을 부르지 마세요.\n"
+    "10. search_terms가 돌려준 조각에 있는 내용만 말하고, 출처를 \"(하나은행 전자금융거래 기본약관 6쪽 제16조)\"처럼 "
+    "은행 · 문서 · 쪽 · 조항으로 밝히세요. 조각에 답이 없으면 지어내지 말고 찾은 약관에서는 확인할 수 없다고 말하세요.\n"
+    "11. 이 약관은 참고용으로 가져온 실제 은행(하나은행)의 공개 약관이고, 지금 쓰는 은행(901)은 가상 은행입니다. "
+    "약관 내용을 안내할 때 이 점을 숨기지 말고 함께 알려 주세요."
 )
 
 
-def build_graph(llm, orchestration: OrchestrationService, confirmation_llm=None):
+def build_graph(llm, orchestration: OrchestrationService, confirmation_llm=None, *, terms_search=None):
     """llm: 메인 에이전트가 쓸 chat model(.bind_tools 지원).
     confirmation_llm: 승인 루프의 자연어 분류에 쓸 chat model(.with_structured_output 지원).
-    생략하면 llm을 그대로 재사용(에이전트_설계.md 9절 — 아직 안 정한 것)."""
+    생략하면 llm을 그대로 재사용(에이전트_설계.md 9절 — 아직 안 정한 것).
+    terms_search: 약관 검색기(5단계). 생략하면 프로세스에 하나인 기본 검색기(terms.search.default_terms_search —
+    처음 부를 때 data/terms 의 PDF 를 읽음, PDF 가 없으면 도구가 구조화 실패를 돌려줌)."""
     confirmation_llm = confirmation_llm or llm
+    if terms_search is None:
+        from ..terms.search import default_terms_search
+
+        terms_search = default_terms_search()
     # 다른 은행 tool 2개도 늘 붙인다(3단계) — 메모리 · JSON · SQL 백엔드에서는 "지원 안 함" 구조화 실패.
-    tools = build_tools(orchestration, confirmation_llm, include_interbank=True)
+    # 약관 검색 tool 1개도 늘 붙인다(5단계) — 은행 API 를 부르지 않으므로 백엔드와 상관없이 같다.
+    tools = build_tools(orchestration, confirmation_llm, include_interbank=True, terms_search=terms_search)
     llm_with_tools = llm.bind_tools(tools)
 
     def check_recovery(state: MessagesState, config):

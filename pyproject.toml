@@ -16,6 +16,10 @@ dependencies = [
     "fastapi>=0.118",
     "uvicorn[standard]>=0.34",
     "httpx>=0.28",
+    "pypdf>=7.2.0",
+    "rank-bm25>=0.2.2",
+    "kiwipiepy>=0.25.1",
+    "langchain-text-splitters>=1.2.0",
 ]
 
 [project.scripts]

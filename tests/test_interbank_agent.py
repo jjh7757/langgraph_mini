@@ -136,7 +136,9 @@ def test_build_tools_default_stays_22_and_graph_adds_two_interbank_tools():
     llm = _FakeLLM([])
     build_graph(llm, orchestration, _Approve())
     names = [t.name for t in llm.tools]
-    assert len(names) == 24 and names[-2:] == ["inquire_recipient", "transfer_to_other_bank"]
+    # 5단계: 약관 검색 search_terms 가 다른 은행 두 개 앞에 더해져 25개(예전 24개 그대로 + 1).
+    assert len(names) == 25 and names[-2:] == ["inquire_recipient", "transfer_to_other_bank"]
+    assert names[-3] == "search_terms"
     assert "다른 은행 이체 규칙" in SYSTEM_PROMPT and "완료라고 말하지 마세요" in SYSTEM_PROMPT
 
 

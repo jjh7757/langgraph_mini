@@ -17,3 +17,6 @@ data/
 
 # 장애 주입 실험 결과(evals/faults/run.py) — 숫자는 평가/metrics.md 에 옮긴다
 evals/faults/results/
+
+# 약관 검색 평가 결과(evals/terms/run.py) — 숫자는 평가/metrics.md 에 옮긴다
+evals/terms/results/

@@ -151,10 +151,33 @@ def _format_result(result: ActionResult, revision_note: str | None = None) -> st
     return f"실패({result.error_type}){note}: {result.error_message}"
 
 
-def build_tools(orchestration: OrchestrationService, confirmation_llm, *, include_interbank: bool = False) -> list:
+TERMS_NOTICE = (
+    "참고: 아래는 실제 은행(하나은행)의 공개 약관 · 상품설명서에서 찾은 조각입니다. 지금 쓰는 은행(901)은 가상 "
+    "은행이며 이 문서는 참고용입니다 — 사용자에게 그 점을 함께 밝힐 것. 조각에 있는 내용만 말하고 출처(은행 · 문서 · "
+    "쪽 · 조항)를 밝힐 것. 조각에 답이 없으면 모른다고 할 것"
+)
+
+
+def format_terms_hits(hits) -> str:
+    """search_terms 결과 문구 — 안내 한 줄 + 조각 목록(JSON). bm25 점수 0(겹치는 낱말 없음) 조각은 뺀다."""
+    shown = [hit.as_dict() for hit in hits if hit.score > 0]
+    if not shown:
+        return "찾은 조각 없음 — 약관 · 상품설명서에서 이 질문과 관련된 내용을 찾지 못했습니다. 모른다고 안내할 것"
+    return f"{TERMS_NOTICE}\n{json.dumps(shown, ensure_ascii=False)}"
+
+
+def build_tools(
+    orchestration: OrchestrationService,
+    confirmation_llm,
+    *,
+    include_interbank: bool = False,
+    terms_search=None,
+) -> list:
     """include_interbank: 다른 은행 tool 2개(inquire_recipient · transfer_to_other_bank, 3단계)를 더한다.
     그래프(build_graph)는 모든 백엔드에서 켠다 — 메모리 · JSON · SQL 백엔드에서는 "지원 안 함" 구조화 실패를
-    돌려준다. 생략하면 예전 22개 그대로."""
+    돌려준다. 생략하면 예전 22개 그대로.
+    terms_search: 약관 검색기(terms.search.TermsSearch, 5단계). 주면 search_terms 도구를 더한다(조회형 — 승인 없음,
+    은행 API 안 부름). 그래프는 늘 켠다."""
     def _propose(action: str, params: dict, tool_call_id: str, config: RunnableConfig) -> str:
         ctx = get_context(config)
         result = propose_and_confirm(
@@ -505,6 +528,23 @@ def build_tools(orchestration: OrchestrationService, confirmation_llm, *, includ
 
     interbank_tools = [inquire_recipient, transfer_to_other_bank] if include_interbank else []
 
+    # ── 약관 검색(5단계) 1개 ──────────────────────────────────────────
+
+    @tool
+    def search_terms(query: str) -> str:
+        """예금 · 적금 · 전자금융거래(인터넷 · 모바일뱅킹) 약관과 정기적금 상품설명서에서 질문과 관련된 조각을 찾습니다.
+        문서는 참고용 실제 은행(하나은행)의 공개 약관입니다. 계좌 · 카드 · 청구서는 조회하지 않습니다(승인 없음).
+        결과 조각의 문서 · 판 · 쪽 · 조항으로 출처를 밝히세요."""
+        from ..terms.search import TermsUnavailableError
+
+        try:
+            hits = terms_search.search(query)
+        except TermsUnavailableError as exc:
+            return f"실패(TermsUnavailableError): {exc}"
+        return format_terms_hits(hits)
+
+    terms_tools = [search_terms] if terms_search is not None else []
+
     return [
         rename_account,
         transfer_money,
@@ -528,5 +568,6 @@ def build_tools(orchestration: OrchestrationService, confirmation_llm, *, includ
         get_reissue_request,
         get_reissue_requests_by_card,
         get_my_unpaid_bills,
+        *terms_tools,
         *interbank_tools,
     ]
