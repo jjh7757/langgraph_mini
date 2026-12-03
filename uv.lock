@@ -721,6 +721,7 @@ source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
     { name = "google-genai" },
+    { name = "httpx" },
     { name = "langchain" },
     { name = "langchain-google-genai" },
     { name = "langgraph" },
@@ -745,6 +746,7 @@ eval = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.118" },
     { name = "google-genai", specifier = ">=2.24.0" },
+    { name = "httpx", specifier = ">=0.28" },
     { name = "langchain", specifier = ">=1.4.2" },
     { name = "langchain-google-genai", specifier = ">=4.4.0" },
     { name = "langgraph", specifier = ">=1.2.12" },

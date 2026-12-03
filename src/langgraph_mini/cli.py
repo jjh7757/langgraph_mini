@@ -10,6 +10,10 @@
 이 프로젝트엔 "계좌 개설" 같은 생성 기능이 없어서(기존 계좌/카드/청구서를 다루는 기능만
 있음), data/ 가 비어있는 첫 실행에서는 가지고 놀 데이터가 없다 — 그래서 처음 한 번만
 데모용 계좌·카드·청구서를 만들어둔다(_ensure_demo_data).
+
+LANGGRAPH_MINI_BACKEND=bank + BANK_BASE_URL 이면 계좌·카드·청구서 조회·실행을 은행 A 서버
+(bank/) HTTP API 로 한다(agent.wiring.build_orchestration_bank — 시드 사용자 로그인). 그때 데모
+데이터는 은행 시드가 맡고, 승인 대기·끝난 요청만 data/bank/*.json 에 둔다.
 """
 
 import os
@@ -21,7 +25,7 @@ from langchain_core.messages import HumanMessage
 
 from .agent.demo_data import DEMO_OWNER_ID, ensure_demo_data
 from .agent.graph import build_graph, extract_reply_text
-from .agent.wiring import build_orchestration
+from .agent.wiring import bank_base_url_from_env, build_orchestration, build_orchestration_bank
 
 DEFAULT_THREAD_ID = "default"
 
@@ -56,9 +60,14 @@ def main() -> None:
     from langchain_google_genai import ChatGoogleGenerativeAI
 
     data_dir = os.environ.get("LANGGRAPH_MINI_DATA_DIR", str(PROJECT_ROOT / "data"))
-    _ensure_demo_data(data_dir)
-
-    orchestration = build_orchestration(data_dir)
+    bank_base_url = bank_base_url_from_env()
+    if bank_base_url is None:
+        _ensure_demo_data(data_dir)
+        orchestration = build_orchestration(data_dir)
+    else:
+        # 은행 백엔드: 데이터는 은행 시드, 승인 대기·끝난 요청은 JSON 백엔드와 섞이지 않게 data/bank/ 에.
+        orchestration = build_orchestration_bank(bank_base_url, data_dir=Path(data_dir) / "bank")
+        print(f"[은행 백엔드: {bank_base_url}]")
     model_name = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
     # thinking_budget 기본값(-1, "동적")으로 두면 tool 22개 + system prompt를 한꺼번에
     # bind했을 때 모델이 thinking에 예산을 전부 써버리고 응답(tool_call도 없이) 없이

@@ -1,0 +1,223 @@
+"""Services Protocol 8개를 은행 API 로 구현(orchestration/actions.py 의 Services 자리에 끼운다).
+
+저장소(find_by_id/save) 단위가 아니라 서비스 단위로 바꾼다 — 이체 · 납부 같은 "읽고-바꾸고-저장"을
+에이전트 쪽에서 하면 은행의 한 트랜잭션 · 잠금 · 한도 검사를 건너뛰기 때문. 그래서 실행형은 은행 호출
+한 번이고, 검증 · 실행은 은행이 한다(실패는 mapping 이 기존 도메인 예외로 되돌린다).
+
+누구로 부르는지는 session.current_credentials(), 실행형의 Idempotency-Key 는 call_context 의 request_id
+— 둘 다 OrchestrationService 가 건다. 반환값은 기존 도메인 객체(LLM 이 보는 결과 모양이 같도록).
+"""
+
+from ..account.domain import Account, Transaction, TransactionFilter, TransferCondition
+from ..account.services.query import TransactionView
+from ..account.services.transfer import ConditionalTransferNotNeededError, ConditionalTransferQuote
+from ..billing.domain import Bill
+from ..billing.services.pay import BillPaymentAttempt, BillPaymentResult
+from ..card.domain import Card, DeliveryAddress, ReissueRequest
+from ..orchestration.domain import NotOwnerError
+from . import mapping
+from .client import BankClient
+from .errors import BankApiError
+from .session import current_credentials
+
+
+def _ensure_self(owner_id: str) -> str:
+    """owner_id 로 받는 조회(get_accounts 등)는 은행에선 "토큰 사용자 것" 이다 — 다른 owner_id 로
+    부르면 남의 목록 대신 내 목록이 나가므로 막는다(Orchestration 의 verify_is_self 와 같은 뜻)."""
+    user_id = current_credentials().user_id
+    if owner_id != user_id:
+        raise NotOwnerError(owner_id)
+    return user_id
+
+
+class BankAccountQueryService:
+    def __init__(self, client: BankClient) -> None:
+        self._client = client
+
+    def get_account(self, account_id: str) -> Account:
+        data = self._client.get(f"/v1/accounts/{account_id}")
+        return mapping.to_account(data, current_credentials().user_id)
+
+    def get_accounts(self, owner_id: str) -> list[Account]:
+        user_id = _ensure_self(owner_id)
+        data = self._client.get("/v1/accounts")
+        return [mapping.to_account(item, user_id) for item in data["accounts"]]
+
+    def get_total_balance(self, owner_id: str) -> int:
+        _ensure_self(owner_id)
+        return self._client.get("/v1/accounts")["total_balance"]
+
+    def get_transactions(
+        self, account_id: str, filter: TransactionFilter | None = None
+    ) -> list[TransactionView]:
+        rows = self._client.get(
+            f"/v1/accounts/{account_id}/transactions", params=mapping.transaction_query(filter)
+        )
+        views = []
+        for row in rows:
+            transaction = mapping.to_transaction(row)
+            card = None
+            if transaction.card_id is not None and transaction.transaction_type.name == "CARD_PAYMENT":
+                card = mapping.to_card(self._client.get(f"/v1/cards/{transaction.card_id}"))
+            views.append(TransactionView(transaction=transaction, card=card))
+        return views
+
+    def list_recipients(self, exclude_owner_id: str) -> list[Account]:
+        # 은행은 남의 계좌 목록을 주지 않는다(챗봇 tool 에도 없는 REST 전용 기능).
+        raise BankApiError("UNSUPPORTED", "은행 백엔드는 받는 사람 후보 목록을 제공하지 않습니다.")
+
+
+class BankAccountTransferService:
+    def __init__(self, client: BankClient) -> None:
+        self._client = client
+
+    def transfer(self, from_id: str, to_id: str, amount: int) -> list[Transaction]:
+        data = self._client.execute(
+            "POST", "/v1/transfers", {"from_account_id": from_id, "to_account_id": to_id, "amount": amount}
+        )
+        return mapping.transfer_pair(
+            from_id, to_id, data["amount"], mapping.to_local_datetime(data["created_at"])
+        )
+
+    def calculate_conditional_transfer(
+        self, from_id: str, to_id: str, condition: TransferCondition
+    ) -> ConditionalTransferQuote:
+        """계산은 은행 잔액 조회로(서버 엔드포인트 없음). 0 이하면 원본처럼 ConditionalTransferNotNeededError."""
+        balance = self._client.get(f"/v1/accounts/{from_id}")["balance"]
+        amount = balance - condition.remaining_balance
+        if amount <= 0:
+            raise ConditionalTransferNotNeededError(amount)
+        return ConditionalTransferQuote(
+            from_id=from_id, to_id=to_id, amount=amount, balance_snapshot=balance
+        )
+
+    def confirm_conditional_transfer(self, quote: ConditionalTransferQuote) -> list[Transaction]:
+        """실행은 POST /transfers + expected_from_balance=계산 때 잔액. 그 사이 잔액이 바뀌었으면 은행이
+        409 BALANCE_CHANGED → StaleConditionalTransferError(원본과 같은 이름)."""
+        data = self._client.execute(
+            "POST",
+            "/v1/transfers",
+            {
+                "from_account_id": quote.from_id,
+                "to_account_id": quote.to_id,
+                "amount": quote.amount,
+                "expected_from_balance": quote.balance_snapshot,
+            },
+        )
+        return mapping.transfer_pair(
+            quote.from_id, quote.to_id, data["amount"], mapping.to_local_datetime(data["created_at"])
+        )
+
+    def transfer_split(self, from_id: str, targets: list[tuple[str, int]]) -> list[Transaction]:
+        data = self._client.execute(
+            "POST",
+            "/v1/transfers/split",
+            {
+                "from_account_id": from_id,
+                "targets": [{"account_id": target_id, "amount": amount} for target_id, amount in targets],
+            },
+        )
+        created_at = mapping.to_local_datetime(data["created_at"])
+        transactions: list[Transaction] = []
+        for item in data["transfers"]:
+            transactions.extend(mapping.transfer_pair(from_id, item["to_account_id"], item["amount"], created_at))
+        return transactions
+
+
+class BankAccountManageService:
+    def __init__(self, client: BankClient) -> None:
+        self._client = client
+
+    def rename_account(self, account_id: str, new_nickname: str) -> Account:
+        data = self._client.execute("PATCH", f"/v1/accounts/{account_id}", {"nickname": new_nickname})
+        return mapping.to_account(data, current_credentials().user_id)
+
+
+class BankCardQueryService:
+    def __init__(self, client: BankClient) -> None:
+        self._client = client
+
+    def get_card(self, card_id: str) -> Card:
+        return mapping.to_card(self._client.get(f"/v1/cards/{card_id}"))
+
+    def get_cards(self, owner_id: str) -> list[Card]:
+        _ensure_self(owner_id)
+        return [mapping.to_card(item) for item in self._client.get("/v1/cards")]
+
+
+class BankCardStatusService:
+    def __init__(self, client: BankClient) -> None:
+        self._client = client
+
+    def block_as_lost(self, card_id: str) -> Card:
+        return mapping.to_card(self._client.execute("POST", f"/v1/cards/{card_id}/report-lost"))
+
+    def lock_temporarily(self, card_id: str) -> Card:
+        return mapping.to_card(self._client.execute("POST", f"/v1/cards/{card_id}/lock"))
+
+    def unlock(self, card_id: str) -> Card:
+        return mapping.to_card(self._client.execute("POST", f"/v1/cards/{card_id}/unlock"))
+
+
+class BankCardReissueService:
+    def __init__(self, client: BankClient) -> None:
+        self._client = client
+
+    def request_reissue(
+        self, card_id: str, delivery_address: DeliveryAddress, request_id: str
+    ) -> ReissueRequest:
+        """신청 id 는 은행이 발급한다(원본은 호출자가 넘긴 request_id). 중복 방지는 Idempotency-Key
+        (= Orchestration request_id = 이 request_id 와 같은 tool_call_id)가 맡는다."""
+        data = self._client.execute(
+            "POST",
+            f"/v1/cards/{card_id}/reissue",
+            {"delivery_address": mapping.delivery_address_name(delivery_address)},
+        )
+        return mapping.to_reissue_request(data)
+
+    def get_reissue_request(self, request_id: str) -> ReissueRequest:
+        return mapping.to_reissue_request(self._client.get(f"/v1/reissue-requests/{request_id}"))
+
+    def get_reissue_requests_by_card(self, card_id: str) -> list[ReissueRequest]:
+        rows = self._client.get(f"/v1/cards/{card_id}/reissue-requests")
+        return [mapping.to_reissue_request(row) for row in rows]
+
+    def change_delivery_address(self, request_id: str, new_address: DeliveryAddress) -> ReissueRequest:
+        data = self._client.execute(
+            "PATCH",
+            f"/v1/reissue-requests/{request_id}",
+            {"delivery_address": mapping.delivery_address_name(new_address)},
+        )
+        return mapping.to_reissue_request(data)
+
+    def cancel_reissue_request(self, request_id: str) -> ReissueRequest:
+        return mapping.to_reissue_request(
+            self._client.execute("POST", f"/v1/reissue-requests/{request_id}/cancel")
+        )
+
+
+class BankBillingQueryService:
+    def __init__(self, client: BankClient) -> None:
+        self._client = client
+
+    def get_unpaid_bills(self, owner_id: str) -> list[Bill]:
+        user_id = _ensure_self(owner_id)
+        rows = self._client.get("/v1/bills", params={"status": "unpaid"})
+        return [mapping.to_bill(row, user_id) for row in rows]
+
+
+class BankBillPaymentService:
+    def __init__(self, client: BankClient) -> None:
+        self._client = client
+
+    def pay_bill(self, bill_id: str, account_id: str) -> BillPaymentResult:
+        data = self._client.execute("POST", f"/v1/bills/{bill_id}/pay", {"account_id": account_id})
+        return mapping.to_bill_payment_result(data, current_credentials().user_id)
+
+    def pay_bills(self, account_id: str, bill_ids: list[str]) -> list[BillPaymentAttempt]:
+        if not bill_ids:  # 원본: 빈 목록이면 아무것도 안 하고 빈 결과(은행은 생략 = "내 미납 전부"라 보내지 않음)
+            return []
+        data = self._client.execute(
+            "POST", "/v1/bills/pay-all", {"account_id": account_id, "bill_ids": list(bill_ids)}
+        )
+        return mapping.to_bill_payment_attempts(data)

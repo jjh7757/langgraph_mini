@@ -7,6 +7,7 @@ assemble_orchestration()에 넘길 뿐이다 — "서비스가 어떤 저장소�
 OrchestrationService를 tool들에 물린다.
 """
 
+import os
 from pathlib import Path
 
 import redis
@@ -21,8 +22,10 @@ from ..card.repository_json import JsonCardRepository
 from ..card.repository_sql import SqlCardRepository
 from ..card.reissue_request_repository_json import JsonReissueRequestRepository
 from ..card.reissue_request_repository_sql import SqlReissueRequestRepository
+from ..orchestration.completed_repository import CompletedRequestRepository
 from ..orchestration.completed_repository_json import JsonCompletedRequestRepository
 from ..orchestration.completed_repository_sql import SqlCompletedRequestRepository
+from ..orchestration.pending_repository import PendingRepository
 from ..orchestration.pending_repository_json import JsonPendingRepository
 from ..orchestration.pending_repository_redis import RedisPendingRepository
 from ..orchestration.service import OrchestrationService
@@ -61,4 +64,50 @@ def build_orchestration_sql(redis_client: redis.Redis) -> OrchestrationService:
         bill_repo=SqlBillRepository(),
         pending_repo=RedisPendingRepository(redis_client),
         completed_repo=SqlCompletedRequestRepository(),
+    )
+
+
+BACKEND_ENV = "LANGGRAPH_MINI_BACKEND"
+BANK_BASE_URL_ENV = "BANK_BASE_URL"
+
+
+def bank_base_url_from_env() -> str | None:
+    """LANGGRAPH_MINI_BACKEND=bank 이면 BANK_BASE_URL 을 돌려준다(없으면 오류). 아니면 None — CLI · 웹은
+    None 이면 지금처럼 JSON · SQL 경로를 쓴다(기본값)."""
+    backend = os.environ.get(BACKEND_ENV, "").strip().lower()
+    if backend in ("", "local", "memory", "json", "sql"):
+        return None
+    if backend != "bank":
+        raise ValueError(f"{BACKEND_ENV}={backend!r} 는 모르는 값입니다(bank 또는 비워 둠).")
+    base_url = os.environ.get(BANK_BASE_URL_ENV, "").strip()
+    if not base_url:
+        raise ValueError(f"{BACKEND_ENV}=bank 이면 {BANK_BASE_URL_ENV}(예: http://127.0.0.1:8001)가 필요합니다.")
+    return base_url
+
+
+def build_orchestration_bank(
+    base_url: str,
+    session_provider=None,
+    *,
+    pending_repo: PendingRepository | None = None,
+    completed_repo: CompletedRequestRepository | None = None,
+    data_dir: str | Path = "data",
+    transport=None,
+) -> OrchestrationService:
+    """은행 백엔드 조립 — 조회 · 실행은 은행 A 서버 HTTP API(bankapi), 승인 대기 · 끝난 요청 저장소는
+    에이전트 쪽(기본 data_dir 의 JSON 파일, 웹은 Redis · Postgres 를 넘김).
+
+    session_provider: requester_id → 은행 JWT(bankapi.session.BankSessionProvider). 생략하면 시드 사용자
+    로그인(시험용 비밀번호 — 데모 · 시험 · 평가용)으로 받는다. transport 는 시험에서 httpx 전송층을 바꿀 때.
+    """
+    from ..bankapi.assembly import assemble_bank_orchestration, seed_login_session_provider
+    from ..bankapi.client import BankClient
+
+    data_dir = Path(data_dir)
+    client = BankClient(base_url, transport=transport)
+    return assemble_bank_orchestration(
+        client=client,
+        session_provider=session_provider or seed_login_session_provider(client),
+        pending_repo=pending_repo or JsonPendingRepository(data_dir / "pending_requests.json"),
+        completed_repo=completed_repo or JsonCompletedRequestRepository(data_dir / "completed_requests.json"),
     )

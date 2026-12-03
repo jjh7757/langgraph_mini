@@ -8,6 +8,10 @@ confirmation.py, propose_tools.py, context.py는 전혀 건드리지 않는다.
 체크포인터가 같은 대화의 여러 HTTP 요청에 걸쳐 문맥을 유지하려면 그래프 객체 자체가
 프로세스 내내 살아있어야 하기 때문이다(db/postgres.py 모듈 docstring 참고). 대신 DB
 쓰기는 요청(한 턴)마다 request_transaction()으로 감싸 트랜잭션 경계를 만든다.
+
+LANGGRAPH_MINI_BACKEND=bank + BANK_BASE_URL 이면 계좌·카드·청구서는 은행 A 서버(bank/) HTTP API 로
+조회·실행한다(agent.wiring.build_orchestration_bank, 데모 사용자 고정 — 시드 사용자 로그인).
+승인 대기(Redis)·끝난 요청(Postgres)은 그대로 에이전트 쪽에 둔다.
 """
 
 import logging
@@ -35,7 +39,8 @@ from ..account.services.transfer import (
 )
 from ..agent.demo_data import DEMO_OWNER_ID, ensure_demo_data
 from ..agent.graph import build_graph, extract_reply_text
-from ..agent.wiring import build_orchestration_sql
+from ..agent.wiring import bank_base_url_from_env, build_orchestration_bank, build_orchestration_sql
+from ..bankapi.errors import BankApiError
 from ..billing.domain import BillAlreadyPaidError, BillNotFoundError
 from ..billing.repository_sql import SqlBillRepository
 from ..card.domain import (
@@ -51,13 +56,16 @@ from ..card.domain import (
 )
 from ..card.repository_sql import SqlCardRepository
 from ..db.postgres import create_pool, request_transaction
+from ..orchestration.completed_repository_sql import SqlCompletedRequestRepository
 from ..orchestration.domain import (
     ActionNotRegisteredError,
+    IdempotencyConflictError,
     MissingParamsError,
     NotOwnerError,
     PendingRequestNotFoundError,
     PendingRequestNotPendingError,
 )
+from ..orchestration.pending_repository_redis import RedisPendingRepository
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -77,15 +85,25 @@ async def lifespan(app: FastAPI):
     pool = create_pool(os.environ["DATABASE_URL"], min_size=1, max_size=5)
     redis_client = redis.Redis.from_url(os.environ["REDIS_URL"], decode_responses=True)
 
-    with request_transaction(pool):
-        ensure_demo_data(SqlAccountRepository(), SqlCardRepository(), SqlBillRepository())
+    bank_base_url = bank_base_url_from_env()
+    if bank_base_url is None:
+        with request_transaction(pool):
+            ensure_demo_data(SqlAccountRepository(), SqlCardRepository(), SqlBillRepository())
 
     _state["pool"] = pool
 
     # 대시보드/계좌/카드/청구서 REST 엔드포인트는 LLM과 무관하게 항상 필요하므로
     # GOOGLE_API_KEY 유무와 상관없이 먼저 조립해둔다 (에이전트가 쓰는 것과 완전히 같은
     # OrchestrationService 인스턴스 — Agent(챗봇)와 REST가 같은 승인/소유권 검증 경로를 씀).
-    orchestration = build_orchestration_sql(redis_client)
+    if bank_base_url is None:
+        orchestration = build_orchestration_sql(redis_client)
+    else:
+        # 은행 백엔드: 데모 데이터는 은행 시드가 맡는다. 승인 대기·끝난 요청은 지금처럼 Redis·Postgres.
+        orchestration = build_orchestration_bank(
+            bank_base_url,
+            pending_repo=RedisPendingRepository(redis_client),
+            completed_repo=SqlCompletedRequestRepository(),
+        )
     _state["orchestration"] = orchestration
 
     # GOOGLE_API_KEY/GEMINI_API_KEY가 없으면 여기서 죽지 않게 함 — DB 마이그레이션이나
@@ -144,6 +162,9 @@ _ERROR_MESSAGES: dict[str, str] = {
     "ReissueRequestNotModifiableError": "이미 진행되어 변경·취소할 수 없습니다.",
     "BillNotFoundError": "청구서를 찾을 수 없습니다.",
     "BillAlreadyPaidError": "이미 납부된 청구서입니다.",
+    "IdempotencyConflictError": "같은 요청 번호로 다른 내용이 들어왔습니다.",
+    "ApprovalMismatchError": "승인받은 내용과 실행할 내용이 달라 실행하지 않았습니다.",
+    "BankApiError": "은행 서버에서 요청을 처리하지 못했습니다.",
 }
 
 _NOT_FOUND_ERRORS = (
@@ -178,13 +199,24 @@ async def _domain_error_handler(request, exc: Exception) -> JSONResponse:
         status_code = 403
     elif isinstance(exc, _BAD_REQUEST_ERRORS):
         status_code = 400
+    elif isinstance(exc, IdempotencyConflictError):
+        status_code = 409
+    elif isinstance(exc, BankApiError):  # 은행 백엔드 — 은행 쪽 오류 · 연결 실패 · 지원 안 함
+        status_code = 501 if exc.code == "UNSUPPORTED" else 502
     else:  # ActionNotRegisteredError 등 — 프로그래밍 오류
         status_code = 500
     message = _ERROR_MESSAGES.get(type(exc).__name__, "요청을 처리할 수 없습니다.")
     return JSONResponse(status_code=status_code, content={"detail": message})
 
 
-for _exc_type in (*_NOT_FOUND_ERRORS, NotOwnerError, *_BAD_REQUEST_ERRORS, ActionNotRegisteredError):
+for _exc_type in (
+    *_NOT_FOUND_ERRORS,
+    NotOwnerError,
+    *_BAD_REQUEST_ERRORS,
+    IdempotencyConflictError,
+    BankApiError,
+    ActionNotRegisteredError,
+):
     app.add_exception_handler(_exc_type, _domain_error_handler)
 
 
