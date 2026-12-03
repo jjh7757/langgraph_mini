@@ -3,7 +3,7 @@
 langgraph_mini 에이전트가 2단계부터 자기 도메인 코드 대신 부르게 될 **은행 HTTP API**.
 FastAPI + SQLAlchemy 2(async, asyncpg) + PostgreSQL + Alembic, Python 3.13. 이 폴더는 독립 uv 프로젝트다.
 
-> 계층 구조와 응답 규칙은 본인이 먼저 만든 뼈대 AvengersBank(https://github.com/jjh7757/avengers-bank, 보관됨)를 따름 — 그 설계 문서는 `docs/initial-design-avengers-bank/`.
+> 계층 구조와 응답 규칙은 본인이 먼저 만든 뼈대 AvengersBank(https://github.com/jjh7757/avengers-bank, main 의 11-04 설계)를 따름 — 그 설계 문서는 `docs/initial-design-avengers-bank/`.
 > 도메인 규칙(계좌 · 카드 · 청구서)은 langgraph_mini `src/langgraph_mini/{account,card,billing}` 을 옮겼다.
 
 ## 실행

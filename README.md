@@ -125,7 +125,7 @@ uv run --group eval python -m evals.run_eval --priority all --local --hub-stack 
 
 ## 출처
 
-- 계층 구조 · 응답 규칙 · 오류 코드 규칙: 본인이 먼저 만든 은행 서버 뼈대 AvengersBank(11-04, 보관된 저장소 <https://github.com/jjh7757/avengers-bank>) — 설계 문서는 `bank/docs/initial-design-avengers-bank/` 로 옮김.
+- 계층 구조 · 응답 규칙 · 오류 코드 규칙: 본인이 먼저 만든 은행 서버 뼈대 AvengersBank(<https://github.com/jjh7757/avengers-bank>, main 의 11-04 설계) — 설계 문서는 `bank/docs/initial-design-avengers-bank/` 로 옮김.
 - 약관 검색(청킹 · bm25 · similarity · hybrid · Kiwi 토큰화): 본인의 공공문서 RAG <https://github.com/jjh7757/rag-web>(보관됨) 의 `rag.py` 에서 검색 부분만 옮김.
 - 은행 간 중계 허브 · SimBank: 본인의 ClearingHub 저장소 <https://github.com/jjh7757/clearing-hub>(`docs/SPEC.md`, 운영 배포 · 다른 팀원 은행들이 붙어 본 허브) — 여기서는 로컬 devserver 만 사용.
 - 약관 문서: 하나은행 공식 사이트의 공개 PDF 5개(예금거래 기본약관 2023.3 · 적립식예금 약관 2016 · 정기적금 요약 상품설명서 ·
