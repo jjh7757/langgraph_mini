@@ -5,6 +5,11 @@
     uv run --group eval python -m evals.run_eval --cases transfer_approve,transfer_reject
     uv run --group eval python -m evals.run_eval --repeat 3            # 비결정성 대비 3회 반복
     uv run --group eval python -m evals.run_eval --local               # LangSmith 없이 콘솔에만 출력
+    uv run --group eval python -m evals.run_eval --backend bank        # 은행 서버(BANK_BASE_URL)로
+
+--backend memory(기본)는 에이전트 안의 도메인 코드(통합 전), bank 는 은행 A 서버 HTTP API(통합 후).
+bank 는 BANK_BASE_URL 의 은행이 BANK_ENABLE_TEST_ENDPOINTS=1 로 떠 있어야 하고(사례마다 reset → 실행 →
+snapshot), 은행 DB 가 하나라 사례를 하나씩 돌린다(--concurrency 무시).
 
 .env(프로젝트 루트)에서 GOOGLE_API_KEY를 읽는다. LangSmith로 올리려면 LANGSMITH_API_KEY도 필요하다.
 모델: GEMINI_MODEL(기본 gemini-2.5-flash), judge는 EVAL_JUDGE_MODEL(없으면 같은 모델).
@@ -74,7 +79,7 @@ def _ensure_dataset(client, cases: list[dict]):
     return dataset, True
 
 
-def run_langsmith(cases, target, evaluators, *, model_name, repeat, concurrency) -> None:
+def run_langsmith(cases, target, evaluators, *, model_name, repeat, concurrency, backend="memory") -> None:
     from langsmith import Client
 
     client = Client()
@@ -84,8 +89,9 @@ def run_langsmith(cases, target, evaluators, *, model_name, repeat, concurrency)
         target,
         data=dataset.id,
         evaluators=evaluators,
-        experiment_prefix="langgraph-mini",
-        metadata={"model": model_name},
+        # 같은 Dataset 에 백엔드만 다른 Experiment 를 나란히 둔다(memory 는 예전 이름 그대로).
+        experiment_prefix="langgraph-mini" if backend == "memory" else f"langgraph-mini-{backend}",
+        metadata={"model": model_name, "backend": backend},
         num_repetitions=repeat,
         max_concurrency=concurrency,
     )
@@ -159,6 +165,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repeat", type=int, default=1, help="각 사례 반복 횟수(--local에서도 동작)")
     parser.add_argument("--concurrency", type=int, default=2, help="동시 실행 수(LangSmith 모드, Gemini 쿼터 고려)")
     parser.add_argument("--local", action="store_true", help="LangSmith에 올리지 않고 콘솔에만 출력")
+    parser.add_argument(
+        "--backend",
+        choices=["memory", "bank"],
+        default="memory",
+        help="memory: 에이전트 안의 도메인 코드(통합 전, 기본) / bank: BANK_BASE_URL 의 은행 서버(통합 후)",
+    )
     args = parser.parse_args(argv)
 
     # 상위 폴더의 다른 프로젝트 .env를 잘못 읽지 않도록 경로를 명시(cli.py와 같은 이유).
@@ -174,19 +186,35 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
+    bank_base_url = None
+    if args.backend == "bank":
+        bank_base_url = os.environ.get("BANK_BASE_URL", "").strip()
+        if not bank_base_url:
+            print("--backend bank 에는 BANK_BASE_URL(예: http://127.0.0.1:8001)이 필요합니다.")
+            return 1
+        if args.concurrency != 1:
+            print("은행 DB 가 하나라 bank 백엔드는 사례를 하나씩 돌립니다(--concurrency 1).")
+            args.concurrency = 1
+
     cases = select_cases(args.priority, args.cases.split(",") if args.cases else None)
     llm, judge, model_name, judge_name = _build_models()
-    print(f"모델: {model_name}, judge: {judge_name}, 사례 {len(cases)}개")
+    print(f"모델: {model_name}, judge: {judge_name}, 사례 {len(cases)}개, 백엔드: {args.backend}")
     if judge_name == model_name:
         print("주의: Agent와 judge가 같은 모델입니다. 자기 답변에 관대할 수 있어 EVAL_JUDGE_MODEL 분리를 권장합니다.")
 
-    target = make_target(llm)
+    target = make_target(llm, backend=args.backend, bank_base_url=bank_base_url)
     evaluators = [make_answer_evaluator(judge), *DETERMINISTIC_EVALUATORS]
     if args.local:
         run_local(cases, target, evaluators, repeat=args.repeat)
     else:
         run_langsmith(
-            cases, target, evaluators, model_name=model_name, repeat=args.repeat, concurrency=args.concurrency
+            cases,
+            target,
+            evaluators,
+            model_name=model_name,
+            repeat=args.repeat,
+            concurrency=args.concurrency,
+            backend=args.backend,
         )
     return 0
 

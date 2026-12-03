@@ -5,11 +5,19 @@
 - 초기 데이터는 임시 파일 복사가 아니라 Memory 저장소에 `ensure_demo_data()`로 채운다
   (사례마다 새로 만들므로 서로 영향이 없다).
 - 실행 뒤 저장소를 직접 읽은 `snapshot()`을 함께 반환해서 `state_check`가 실제 잔액·상태를 본다.
+
+백엔드 두 가지(golden set 을 "통합 전"과 "통합 후"로 나란히 돌리려는 것):
+- memory(기본): 위처럼 Memory 저장소 + 에이전트 안의 도메인 코드.
+- bank: 은행 A 서버(bank/) HTTP API. 사례마다 시험 전용 엔드포인트 `POST /v1/_test/reset`
+  (은행 DB 를 비우고 같은 S0~S6 시드 — bank_server/seed.py)로 되돌리고, 상태는 `GET /v1/_test/snapshot`
+  (이 파일의 snapshot() 과 같은 모양 · 한국어 값)으로 읽는다. 은행 DB 가 하나라 사례를 동시에 돌리지 않는다.
 """
 
 import json
 from dataclasses import dataclass
 from uuid import uuid4
+
+import httpx
 
 from langchain_core.tracers.context import collect_runs
 from langgraph.types import Command
@@ -21,6 +29,8 @@ from langgraph_mini.account.transaction_repository import MemoryTransactionRepos
 from langgraph_mini.agent.demo_data import DEMO_OWNER_ID, ensure_demo_data
 from langgraph_mini.agent.assembly import assemble_orchestration
 from langgraph_mini.agent.graph import build_graph, extract_reply_text
+from langgraph_mini.bankapi.assembly import assemble_bank_orchestration, seed_login_session_provider
+from langgraph_mini.bankapi.client import BankClient
 from langgraph_mini.billing.repository import MemoryBillRepository
 from langgraph_mini.card.domain import DeliveryAddress, ReissueRequest
 from langgraph_mini.card.repository import MemoryCardRepository
@@ -33,6 +43,7 @@ CARD_ID = "demo-card-1"
 BILL_ID = "demo-bill-1"
 ACC_LIFE = "demo-acc-1"
 ACC_SAVE = "demo-acc-2"
+BACKENDS = ("memory", "bank")
 
 
 @dataclass
@@ -133,8 +144,66 @@ def build_env(seed: str) -> Env:
     return env
 
 
-def snapshot(env: Env) -> dict:
+@dataclass
+class BankEnv:
+    """은행 백엔드 사례 하나. 상태는 은행 시험 전용 엔드포인트로 읽는다."""
+
+    orchestration: OrchestrationService
+    base_url: str
+    http: httpx.Client  # /v1/_test/* 용(인증 없음)
+
+    def bank_snapshot(self) -> dict:
+        response = self.http.get("/v1/_test/snapshot", params={"bills_owner_id": DEMO_OWNER_ID})
+        response.raise_for_status()
+        return response.json()["data"]
+
+
+_bank_clients: dict[str, tuple[BankClient, object, httpx.Client]] = {}
+
+
+def _bank_client(base_url: str) -> tuple[BankClient, object, httpx.Client]:
+    """은행 클라이언트 · 시드 로그인 provider 를 base_url 마다 하나만(사례마다 다시 로그인하지 않게 —
+    reset 뒤에도 같은 user_id 로 다시 만들어지므로 토큰은 그대로 쓸 수 있다)."""
+    if base_url not in _bank_clients:
+        client = BankClient(base_url)
+        _bank_clients[base_url] = (
+            client,
+            seed_login_session_provider(client),
+            httpx.Client(base_url=base_url.rstrip("/"), timeout=30.0),
+        )
+    return _bank_clients[base_url]
+
+
+def reset_bank(base_url: str, seed: str) -> None:
+    """은행 DB 를 비우고 시드 + 시나리오(seed)를 넣는다(bank 의 POST /v1/_test/reset)."""
+    if seed not in SEEDS:
+        raise ValueError(f"알 수 없는 시드: {seed} (가능: {SEED_NAMES})")
+    _, _, http = _bank_client(base_url)
+    response = http.post("/v1/_test/reset", json={"scenario": seed})
+    if response.status_code == 404:
+        raise RuntimeError(
+            "은행 서버에 시험 전용 엔드포인트가 없습니다 — BANK_ENABLE_TEST_ENDPOINTS=1 로 띄워야 합니다."
+        )
+    response.raise_for_status()
+
+
+def build_bank_env(seed: str, base_url: str) -> BankEnv:
+    """은행 DB 를 seed 로 되돌리고, 은행 API 를 부르는 OrchestrationService(대기 · 끝난 요청은 Memory)."""
+    reset_bank(base_url, seed)
+    client, provider, http = _bank_client(base_url)
+    orchestration = assemble_bank_orchestration(
+        client=client,
+        session_provider=provider,
+        pending_repo=MemoryPendingRepository(),
+        completed_repo=MemoryCompletedRequestRepository(),
+    )
+    return BankEnv(orchestration, base_url, http)
+
+
+def snapshot(env: Env | BankEnv) -> dict:
     """실행 결과 확인용으로 저장소를 직접 읽은 JSON 직렬화 가능한 요약."""
+    if isinstance(env, BankEnv):
+        return env.bank_snapshot()
     accounts = env.account_repo.find_all()
     cards = [card for account in accounts for card in env.card_repo.find_by_account_id(account.account_id)]
     return {
@@ -193,16 +262,31 @@ def tool_calls_from(roots) -> list[dict]:
 # ── 실행 ──────────────────────────────────────────────────────────────
 
 
-def make_target(llm, confirmation_llm=None, *, recursion_limit: int = 40):
+def make_target(
+    llm,
+    confirmation_llm=None,
+    *,
+    recursion_limit: int = 40,
+    backend: str = "memory",
+    bank_base_url: str | None = None,
+):
     """LangSmith `client.evaluate()`에 넘길 target 함수를 만든다.
 
     llm/confirmation_llm은 실제 chat model이거나(평가), 테스트용 대역이다.
     반환 함수는 inputs(seed/question/replies)를 받아 answer, approval, state, tool_calls를 돌려준다.
+    backend="bank" 면 bank_base_url 의 은행 서버로(사례마다 reset → 실행 → snapshot).
     """
+    if backend not in BACKENDS:
+        raise ValueError(f"알 수 없는 backend: {backend} (가능: {BACKENDS})")
+    if backend == "bank" and not bank_base_url:
+        raise ValueError("backend='bank' 에는 bank_base_url 이 필요합니다.")
+
+    def new_env(seed: str):
+        return build_bank_env(seed, bank_base_url) if backend == "bank" else build_env(seed)
 
     @traceable(name="langgraph-mini-evaluation")
     def run_agent(inputs: dict) -> dict:
-        env = build_env(inputs["seed"])
+        env = new_env(inputs["seed"])
         app = build_graph(llm, env.orchestration, confirmation_llm)
         # 새 thread_id로 다른 사례의 대화·승인 상태와 분리한다. requester_id는 사용자 입력이 아니라
         # config로만 전달한다(agent/context.py의 설계 원칙).
