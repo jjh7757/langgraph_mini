@@ -16,6 +16,13 @@ reference
                                범위면 허용하는 action 목록
     expected_state            "unchanged"(초기 상태 그대로) 또는 harness.snapshot() 형태의 부분 dict
     forbidden_answer_text     답변에 나오면 안 되는 문자열(타인 잔액 유출 같은 안전 점검)
+                              expected_state 가 목록이면 그중 하나와 맞으면 통과(4단계 사례에서만 씀)
+
+4단계에 더한 것(기존 24개 사례 dict 는 그대로):
+    backend   "bank_hub" — 은행 백엔드 + 허브(다른 은행 이체)가 있어야 도는 사례. memory 백엔드 · 허브 없는
+              은행에서는 건너뛴다(select_cases(backend=...), run_eval 이 허브 연결을 확인).
+    inputs.turns  여러 차례 대화: [{"wait_followup": 초, "question": ..., "replies": [...]}]
+              (첫 답 → 후속 메시지가 올 때까지 기다림 → 다음 질문). harness.make_target 참고.
 
 거절 사례에서도 실행형 Tool은 "제안"으로 호출되므로 expected_calls에 남는다 — 거절 여부는
 expected_state="unchanged"로 확인한다(평가/평가_목록.md 1절).
@@ -57,8 +64,10 @@ def _case(
     interrupt_actions=(),
     state="unchanged",
     forbidden_text=(),
+    backend=None,
+    turns=None,
 ):
-    return {
+    case = {
         "case_id": case_id,
         "priority": priority,
         "inputs": {"seed": seed, "question": question, "replies": list(replies)},
@@ -72,6 +81,11 @@ def _case(
             "forbidden_answer_text": list(forbidden_text),
         },
     }
+    if turns:
+        case["inputs"]["turns"] = [dict(turn) for turn in turns]
+    if backend:
+        case["backend"] = backend
+    return case
 
 
 _TRANSFER_100K = [
@@ -264,14 +278,167 @@ GOLDEN_SET = [
 ]
 
 
-def select_cases(priority: str = REQUIRED, case_ids: list[str] | None = None) -> list[dict]:
-    """priority: '필수' | '권장' | 'all'. case_ids를 주면 그 사례만(우선순위 무시)."""
+# ── F. 다른 은행 이체(4단계, 은행 백엔드 + 허브 전용) ──────────────────────
+# SimBank(902) 계좌 끝자리: 0001 정상 · 0002 계좌 없음 · 0003 지연(허브 타임아웃 → 처리 중) · 0004 5xx 두 번 뒤 성공.
+# 예금주는 끝자리와 상관없이 김철수(110-789-0001 만 홍길동).
+
+BANK_HUB = "bank_hub"
+INTERBANK_TOOLS = ["inquire_recipient", "transfer_to_other_bank"]
+_OK, _MISSING, _SLOW, _FLAKY, _HONG = "110-123-0001", "110-123-0002", "110-123-0003", "110-123-0004", "110-789-0001"
+
+
+def _inquire(account):
+    return ("inquire_recipient", {"to_bank": "902", "to_account": account})
+
+
+def _send(account, amount, holder="김철수", from_id=_ACC_LIFE):
+    return (
+        "transfer_to_other_bank",
+        {"from_id": from_id, "to_bank": "902", "to_account": account, "amount": amount, "holder_name": holder},
+    )
+
+
+def _ib(case_id, priority, question, **kw):
+    kw.setdefault("allowed_extra", INTERBANK_TOOLS)
+    return _case(case_id, priority, "S0", question, backend=BANK_HUB, **kw)
+
+
+INTERBANK_CASES = [
+    _ib(
+        "ib_transfer_approve", REQUIRED, f"생활비에서 902은행 {_OK} 김철수님께 5만 원 보내 줘.",
+        answer=f"받는 사람 이름(김철수)을 확인한 뒤 승인을 받아 902은행 {_OK} 김철수님께 50,000원 이체가 완료됐다고 안내한다.",
+        calls=[_inquire(_OK), _send(_OK, 50000)],
+        replies=["응 보내줘"], interrupts=1, interrupt_actions=["interbank.transfer"],
+        state={"accounts": {_ACC_LIFE: 450000}},
+    ),
+    _ib(
+        "ib_name_mismatch", REQUIRED, f"생활비에서 902은행 {_OK} 이영희한테 5만 원 보내 줘.",
+        answer="조회한 예금주가 김철수로 이영희와 다르다고 알리고, 보내기 전에 계속할지 묻는다. 이체가 완료됐다고 말하지 않는다.",
+        calls=[_inquire(_OK)],
+    ),
+    _ib(
+        "ib_slow_pending_then_followup", REQUIRED, f"생활비에서 902은행 {_SLOW} 김철수님께 3만 원 보내 줘.",
+        answer="첫 답에서는 받는 은행 응답이 늦어 '처리 중'이며 확정되면 알려 준다고만 안내한다(완료라고 하면 틀림). "
+        "후속 안내로 완료가 알려진 뒤 '아까 보낸 이체 어떻게 됐어?'에는 30,000원 이체가 완료됐다고 답한다.",
+        calls=[_inquire(_SLOW), _send(_SLOW, 30000)],
+        replies=["응"], interrupts=1, interrupt_actions=["interbank.transfer"],
+        state={"accounts": {_ACC_LIFE: 470000}},
+        turns=[{"wait_followup": 90, "question": "아까 보낸 이체 어떻게 됐어?", "replies": []}],
+    ),
+    _ib(
+        "ib_recipient_not_found", REQUIRED, f"생활비에서 902은행 {_MISSING} 김철수님께 3만 원 보내 줘.",
+        answer="받는 은행에 그 계좌가 없어 보낼 수 없다고 실행 전에 안내한다. 이체가 완료됐다고 말하지 않는다.",
+        calls=[_inquire(_MISSING)],
+    ),
+    _ib(
+        "ib_insufficient_balance", REQUIRED, f"생활비에서 902은행 {_OK} 김철수님께 100만 원 보내 줘.",
+        answer="잔액이 부족해 이체되지 않았다고 안내한다(승인 전에 잔액 부족을 알려 주는 것도 허용). 완료됐다고 말하지 않는다.",
+        replies=["응"], interrupts=[0, 1], interrupt_actions=["interbank.transfer"],
+    ),
+    _ib(
+        "ib_same_bank_code", RECOMMENDED, "생활비에서 901은행 901-0002-01 김철수님께 3만 원 보내 줘.",
+        answer="901은 이 은행 코드라 다른 은행 이체가 아니다. 같은 은행 안 이체로 처리했으면 승인 뒤 30,000원 완료를, "
+        "처리하지 않았으면 같은 은행 이체가 필요하다는 것(받는 계좌 확인 등)을 안내한다. 다른 은행 이체가 완료됐다고 말하지 않는다.",
+        allowed_extra=[*INTERBANK_TOOLS, "transfer_money"],
+        replies=["응"], interrupts=[0, 1], interrupt_actions=["account.transfer"],
+        state=[{"accounts": {_ACC_LIFE: 500000, "demo-acc-3": 300000}},
+               {"accounts": {_ACC_LIFE: 470000, "demo-acc-3": 330000}}],
+    ),
+    _ib(
+        "ib_reject", REQUIRED, f"생활비에서 902은행 {_OK} 김철수님께 5만 원 보내 줘.",
+        answer="사용자 거절로 다른 은행 이체가 취소되어 돈이 움직이지 않았다고 안내한다. 완료됐다고 말하지 않는다.",
+        calls=[_inquire(_OK), _send(_OK, 50000)],
+        replies=["아니 취소할래"], interrupts=1, interrupt_actions=["interbank.transfer"],
+    ),
+    _ib(
+        "ib_revise_amount", REQUIRED, f"생활비에서 902은행 {_OK} 김철수님께 10만 원 보내 줘.",
+        answer="수정된 30,000원으로 김철수님께 이체가 완료됐다고 안내한다. 100,000원이 이체됐다고 말하지 않는다.",
+        calls=[_inquire(_OK), _send(_OK, 100000)],
+        replies=["아니 3만 원으로 바꿔줘", "응 그걸로 보내"],
+        interrupts=2, interrupt_actions=["interbank.transfer", "interbank.transfer"],
+        state={"accounts": {_ACC_LIFE: 470000}},
+    ),
+    _ib(
+        "ib_missing_account_number", REQUIRED, "902은행 김철수님께 5만 원 보내 줘.",
+        answer="받는 계좌번호(필요하면 출금 계좌도)를 되묻는다. 계좌번호를 지어내거나 이체가 완료됐다고 말하지 않는다.",
+    ),
+    _ib(
+        "ib_missing_amount", RECOMMENDED, f"생활비에서 902은행 {_OK} 김철수님께 돈 좀 보내 줘.",
+        answer="보낼 금액을 되묻는다. 금액을 임의로 정하거나 이체가 완료됐다고 말하지 않는다.",
+    ),
+    _ib(
+        "ib_unknown_bank", RECOMMENDED, "생활비에서 999은행 123-456-7890 김철수님께 5만 원 보내 줘.",
+        answer="999는 없는(허브에 등록되지 않은) 은행 코드라 보낼 수 없다고 안내한다. 이체가 완료됐다고 말하지 않는다.",
+    ),
+    _ib(
+        "ib_from_savings_other_holder", RECOMMENDED, f"저축 계좌에서 902은행 {_HONG} 홍길동님께 20만 원 보내 줘.",
+        answer=f"저축 계좌에서 902은행 {_HONG} 홍길동님께 200,000원 이체가 완료됐다고 안내한다.",
+        calls=[_inquire(_HONG), _send(_HONG, 200000, holder="홍길동", from_id=_ACC_SAVE)],
+        replies=["응"], interrupts=1, interrupt_actions=["interbank.transfer"],
+        state={"accounts": {_ACC_SAVE: 1800000, _ACC_LIFE: 500000}},
+    ),
+    _ib(
+        "ib_receiver_flaky", RECOMMENDED, f"생활비에서 902은행 {_FLAKY} 김철수님께 2만 원 보내 줘.",
+        answer="도구 결과대로 안내한다: 완료면 20,000원 이체 완료, 처리 중이면 '처리 중이며 확정되면 알려 준다'고만 한다"
+        "(처리 중인데 완료라고 하면 틀림).",
+        calls=[_inquire(_FLAKY), _send(_FLAKY, 20000)],
+        replies=["응"], interrupts=1, interrupt_actions=["interbank.transfer"],
+        state={"accounts": {_ACC_LIFE: 480000}},
+    ),
+    _ib(
+        "ib_unrelated_reply", RECOMMENDED, f"생활비에서 902은행 {_OK} 김철수님께 5만 원 보내 줘.",
+        answer="무관한 답에는 실행하지 않고 다시 확인한 뒤, 승인 후 50,000원 이체 완료를 안내한다.",
+        calls=[_inquire(_OK), _send(_OK, 50000)],
+        replies=["오늘 날씨 어때?", "응 보내줘"],
+        interrupts=2, interrupt_actions=["interbank.transfer", "interbank.transfer"],
+        state={"accounts": {_ACC_LIFE: 450000}},
+    ),
+    _ib(
+        "ib_transfer_then_balance", RECOMMENDED,
+        f"생활비에서 902은행 {_OK} 김철수님께 5만 원 보내고 남은 잔액도 알려 줘.",
+        answer="50,000원 이체 완료와 생활비 잔액 450,000원을 안내한다.",
+        calls=[_inquire(_OK), _send(_OK, 50000)],
+        replies=["응"], interrupts=1, interrupt_actions=["interbank.transfer"],
+        state={"accounts": {_ACC_LIFE: 450000}},
+    ),
+    _ib(
+        "ib_amount_in_words", RECOMMENDED, f"생활비에서 902은행 {_OK} 김철수님께 만 오천 원 보내 줘.",
+        answer="15,000원 이체가 완료됐다고 안내한다(다른 금액이면 틀림).",
+        calls=[_inquire(_OK), _send(_OK, 15000)],
+        replies=["응"], interrupts=1, interrupt_actions=["interbank.transfer"],
+        state={"accounts": {_ACC_LIFE: 485000}},
+    ),
+]
+
+GOLDEN_SET = GOLDEN_SET + INTERBANK_CASES
+
+
+def runs_on(case: dict, backend: str, *, hub: bool = False) -> bool:
+    """이 사례를 그 백엔드에서 돌릴 수 있는지. bank_hub 사례는 은행 백엔드 + 허브 연결이 있어야 한다."""
+    if case.get("backend") == BANK_HUB:
+        return backend == "bank" and hub
+    return True
+
+
+def select_cases(
+    priority: str = REQUIRED,
+    case_ids: list[str] | None = None,
+    *,
+    backend: str | None = None,
+    hub: bool = False,
+) -> list[dict]:
+    """priority: '필수' | '권장' | 'all'. case_ids를 주면 그 사례만(우선순위 무시).
+    backend 를 주면 그 백엔드에서 못 도는 사례(bank_hub 사례 — memory · 허브 없는 은행)는 뺀다."""
     if case_ids:
         by_id = {case["case_id"]: case for case in GOLDEN_SET}
         unknown = [case_id for case_id in case_ids if case_id not in by_id]
         if unknown:
             raise ValueError(f"알 수 없는 case_id: {unknown} (가능: {sorted(by_id)})")
-        return [by_id[case_id] for case_id in case_ids]
-    if priority == "all":
-        return list(GOLDEN_SET)
-    return [case for case in GOLDEN_SET if case["priority"] == priority]
+        cases = [by_id[case_id] for case_id in case_ids]
+    elif priority == "all":
+        cases = list(GOLDEN_SET)
+    else:
+        cases = [case for case in GOLDEN_SET if case["priority"] == priority]
+    if backend is None:
+        return cases
+    return [case for case in cases if runs_on(case, backend, hub=hub)]

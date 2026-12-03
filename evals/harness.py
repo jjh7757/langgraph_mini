@@ -11,10 +11,25 @@
 - bank: 은행 A 서버(bank/) HTTP API. 사례마다 시험 전용 엔드포인트 `POST /v1/_test/reset`
   (은행 DB 를 비우고 같은 S0~S6 시드 — bank_server/seed.py)로 되돌리고, 상태는 `GET /v1/_test/snapshot`
   (이 파일의 snapshot() 과 같은 모양 · 한국어 값)으로 읽는다. 은행 DB 가 하나라 사례를 동시에 돌리지 않는다.
+  reset 뒤에는 다른 은행 이체 표 · 중간 계정까지 비었는지 `GET /v1/_test/interbank/ledger` 로 확인한다(4단계).
+  다른 은행 이체가 "처리 중"이면 후속 메시지(FollowupService)로 확정을 받는다 — 은행이 허브에 연결돼 있어야 한다
+  (`run_eval --hub-stack` 이 로컬 허브 + SimBank + 은행을 띄운다).
+
+4단계에 더한 기록(outputs):
+- answer: 사용자에게 보인 답(LANGGRAPH_MINI_RECEIPT=on 이면 영수증 포함 — agent/receipt.py), llm_answer: LLM 문장만,
+  receipts: 이 사례에서 끝난 실행의 영수증(켜고 끄기와 상관없이 기록). 여러 차례 사례는 answer 가 차례별 답 ·
+  후속 메시지를 순서대로 이은 대화 기록이다.
+- turns(차례별 답 · LLM 문장 · 영수증 · 그때의 실행 상태 · 걸린 초), followups(후속 메시지), executions(끝난 실행의 최종
+  상태 · 금액 · 받는 사람), approval.params(승인 카드마다 params), latency_seconds(첫 입력 → 첫 차례 최종 답변 초).
+
+입력(inputs)에 `turns` 가 있으면 여러 차례 대화: 첫 질문을 마친 뒤 차례마다 `wait_followup`(초, 후속 메시지가 하나 올
+때까지 기다림) → `question` 을 보내고 `replies` 로 승인에 답한다.
 """
 
 import json
-from dataclasses import dataclass
+import os
+import time
+from dataclasses import dataclass, field
 from uuid import uuid4
 
 import httpx
@@ -28,7 +43,8 @@ from langgraph_mini.account.repository import MemoryAccountRepository
 from langgraph_mini.account.transaction_repository import MemoryTransactionRepository
 from langgraph_mini.agent.demo_data import DEMO_OWNER_ID, ensure_demo_data
 from langgraph_mini.agent.assembly import assemble_orchestration
-from langgraph_mini.agent.graph import build_graph, extract_reply_text
+from langgraph_mini.agent.graph import build_graph, deliver_followups, extract_reply_text
+from langgraph_mini.agent.receipt import TurnReceipts, receipt_enabled
 from langgraph_mini.bankapi.assembly import assemble_bank_orchestration, seed_login_session_provider
 from langgraph_mini.bankapi.client import BankClient
 from langgraph_mini.billing.repository import MemoryBillRepository
@@ -36,6 +52,8 @@ from langgraph_mini.card.domain import DeliveryAddress, ReissueRequest
 from langgraph_mini.card.repository import MemoryCardRepository
 from langgraph_mini.card.reissue_request_repository import MemoryReissueRequestRepository
 from langgraph_mini.orchestration.completed_repository import MemoryCompletedRequestRepository
+from langgraph_mini.orchestration.domain import PendingStatus
+from langgraph_mini.orchestration.followups import FollowupService, MemoryFollowupRepository
 from langgraph_mini.orchestration.pending_repository import MemoryPendingRepository
 from langgraph_mini.orchestration.service import OrchestrationService
 
@@ -151,6 +169,7 @@ class BankEnv:
     orchestration: OrchestrationService
     base_url: str
     http: httpx.Client  # /v1/_test/* 용(인증 없음)
+    followups: FollowupService | None = field(default=None)
 
     def bank_snapshot(self) -> dict:
         response = self.http.get("/v1/_test/snapshot", params={"bills_owner_id": DEMO_OWNER_ID})
@@ -185,19 +204,33 @@ def reset_bank(base_url: str, seed: str) -> None:
             "은행 서버에 시험 전용 엔드포인트가 없습니다 — BANK_ENABLE_TEST_ENDPOINTS=1 로 띄워야 합니다."
         )
     response.raise_for_status()
+    _ensure_interbank_cleared(http)
+
+
+def _ensure_interbank_cleared(http: httpx.Client) -> None:
+    """reset 이 다른 은행 이체 표 · 중간 계정 · 받은 입금까지 비웠는지(4단계). 3단계 전 은행(엔드포인트 없음)은 건너뜀."""
+    response = http.get("/v1/_test/interbank/ledger")
+    if response.status_code == 404:
+        return
+    response.raise_for_status()
+    ledger = response.json()["data"]
+    if ledger["suspense"] != 0 or ledger["sent"] or ledger["received"]["count"] != 0:
+        raise RuntimeError(f"reset 뒤에도 다른 은행 이체 기록이 남음(중간 계정 · 이체 표 · 받은 입금): {ledger}")
 
 
 def build_bank_env(seed: str, base_url: str) -> BankEnv:
-    """은행 DB 를 seed 로 되돌리고, 은행 API 를 부르는 OrchestrationService(대기 · 끝난 요청은 Memory)."""
+    """은행 DB 를 seed 로 되돌리고, 은행 API 를 부르는 OrchestrationService(대기 · 끝난 요청 · 후속 확인 거리는 Memory)."""
     reset_bank(base_url, seed)
     client, provider, http = _bank_client(base_url)
+    followup_repo = MemoryFollowupRepository()
     orchestration = assemble_bank_orchestration(
         client=client,
         session_provider=provider,
         pending_repo=MemoryPendingRepository(),
         completed_repo=MemoryCompletedRequestRepository(),
+        followup_repo=followup_repo,
     )
-    return BankEnv(orchestration, base_url, http)
+    return BankEnv(orchestration, base_url, http, FollowupService(orchestration, followup_repo))
 
 
 def snapshot(env: Env | BankEnv) -> dict:
@@ -259,6 +292,89 @@ def tool_calls_from(roots) -> list[dict]:
     return calls
 
 
+# ── 실행 기록(4단계 지표용) ─────────────────────────────────────────
+
+_STATUS_LABEL = {
+    PendingStatus.EXECUTED: "완료",
+    PendingStatus.FAILED: "실패",
+    PendingStatus.PROCESSING: "처리중",
+    PendingStatus.REJECTED: "거절",
+    PendingStatus.PENDING: "대기",
+}
+
+
+def _attr(obj, name, default=None):
+    if obj is None:
+        return default
+    if isinstance(obj, dict):
+        return obj.get(name, default)
+    return getattr(obj, name, default)
+
+
+def _executed_amounts(request) -> list[int]:
+    """실행(또는 시도)한 금액들. 결과 값(은행 · 도메인이 돌려준 실제 처리 값)이 있으면 그것, 없으면 params."""
+    params = request.params
+    value = request.result.value if request.result is not None else None
+    if request.action == "interbank.transfer":
+        amount = _attr(value, "amount") or params.get("amount")
+        return [amount] if isinstance(amount, int) else []
+    if request.action in ("account.transfer", "account.confirm_conditional_transfer", "account.transfer_split"):
+        outs = [
+            t for t in (value if isinstance(value, list) else [])
+            if getattr(_attr(t, "transaction_type"), "name", _attr(t, "transaction_type")) in ("TRANSFER_OUT", "이체출금")
+        ]
+        if outs:
+            amounts = [_attr(t, "amount") for t in outs]
+        elif request.action == "account.confirm_conditional_transfer":
+            amounts = [_attr(params.get("quote"), "amount")]
+        elif request.action == "account.transfer_split":
+            amounts = [target[1] for target in params.get("targets", [])]
+        else:
+            amounts = [params.get("amount")]
+        amounts = [a for a in amounts if isinstance(a, int)]
+        return amounts + ([sum(amounts)] if len(amounts) > 1 else [])
+    if request.action == "billing.pay_bill":
+        amount = _attr(_attr(value, "transaction"), "amount")
+        return [amount] if isinstance(amount, int) else []
+    return []
+
+
+def executions(orchestration: OrchestrationService, thread_id: str) -> list[dict]:
+    """끝난 실행(승인 뒤 결과가 나온 요청)의 지금 상태 — 틀린 안내 채점의 기준(은행 · Orchestration 결과)."""
+    rows = []
+    for request in sorted(orchestration.get_history(thread_id), key=lambda r: r.created_at):
+        value = request.result.value if request.result is not None else None
+        rows.append(
+            {
+                "request_id": request.request_id,
+                "action": request.action,
+                "status": _STATUS_LABEL.get(request.status, str(request.status)),
+                "amounts": _executed_amounts(request),
+                "holder_name": _attr(value, "holder_name") or request.params.get("holder_name"),
+                "error_type": request.result.error_type if request.result is not None else None,
+            }
+        )
+    return rows
+
+
+def _wait_followups(app, config, followups, *, until_any: bool, timeout: float, orchestration, thread_id) -> list[str]:
+    """후속 메시지를 기다린다. until_any=True 면 하나라도 오면, False 면 처리 중인 실행이 없어질 때까지."""
+    if followups is None:
+        return []
+    got: list[str] = []
+    deadline = time.monotonic() + timeout
+    while True:
+        got += deliver_followups(app, config, followups)
+        processing = any(r.status is PendingStatus.PROCESSING for r in orchestration.get_history(thread_id))
+        if (until_any and got) or (not until_any and not processing) or time.monotonic() > deadline:
+            return got
+        time.sleep(1.0)
+
+
+def _followup_timeout() -> float:
+    return float(os.environ.get("EVAL_FOLLOWUP_TIMEOUT", "90"))
+
+
 # ── 실행 ──────────────────────────────────────────────────────────────
 
 
@@ -269,17 +385,21 @@ def make_target(
     recursion_limit: int = 40,
     backend: str = "memory",
     bank_base_url: str | None = None,
+    receipt: bool | None = None,
 ):
     """LangSmith `client.evaluate()`에 넘길 target 함수를 만든다.
 
     llm/confirmation_llm은 실제 chat model이거나(평가), 테스트용 대역이다.
-    반환 함수는 inputs(seed/question/replies)를 받아 answer, approval, state, tool_calls를 돌려준다.
+    반환 함수는 inputs(seed/question/replies[/turns])를 받아 answer, llm_answer, approval, state, tool_calls,
+    turns, followups, executions, latency_seconds 를 돌려준다.
     backend="bank" 면 bank_base_url 의 은행 서버로(사례마다 reset → 실행 → snapshot).
+    receipt: 영수증을 사용자에게 보인 답에 붙일지(생략하면 LANGGRAPH_MINI_RECEIPT).
     """
     if backend not in BACKENDS:
         raise ValueError(f"알 수 없는 backend: {backend} (가능: {BACKENDS})")
     if backend == "bank" and not bank_base_url:
         raise ValueError("backend='bank' 에는 bank_base_url 이 필요합니다.")
+    receipt_on = receipt_enabled() if receipt is None else receipt
 
     def new_env(seed: str):
         return build_bank_env(seed, bank_base_url) if backend == "bank" else build_env(seed)
@@ -287,40 +407,88 @@ def make_target(
     @traceable(name="langgraph-mini-evaluation")
     def run_agent(inputs: dict) -> dict:
         env = new_env(inputs["seed"])
+        followups = getattr(env, "followups", None)
         app = build_graph(llm, env.orchestration, confirmation_llm)
         # 새 thread_id로 다른 사례의 대화·승인 상태와 분리한다. requester_id는 사용자 입력이 아니라
         # config로만 전달한다(agent/context.py의 설계 원칙).
+        thread_id = str(uuid4())
         config = {
-            "configurable": {"thread_id": str(uuid4()), "requester_id": DEMO_OWNER_ID},
+            "configurable": {"thread_id": thread_id, "requester_id": DEMO_OWNER_ID},
             "recursion_limit": recursion_limit,
         }
         initial_state = snapshot(env)
-        replies = iter(inputs["replies"])
         # interrupt ID는 수정(revise)처럼 같은 Tool 안에서 다시 물을 때 재사용되므로 ID로 세지 않고,
         # 우리가 처리(재개 또는 대기로 종료)한 중단마다 한 번씩 기록한다.
         interrupt_actions: list[str] = []
+        interrupt_params: list[dict] = []
         used_replies: list[str] = []
+        turns: list[dict] = []
+        all_followups: list[str] = []
+        approval_pending = False
 
-        result = app.invoke({"messages": [("user", inputs["question"])]}, config=config)
-        while result.get("__interrupt__"):
-            pending = result["__interrupt__"][0]
-            interrupt_actions.append(pending.value.get("action"))
-            reply = next(replies, None)
-            # 준비한 답변이 없으면 승인 대기를 남긴 채 종료한다(approval_flow가 실패로 채점).
-            if reply is None:
+        plan = [{"question": inputs["question"], "replies": inputs["replies"], "wait_followup": 0}]
+        plan += list(inputs.get("turns") or [])
+        for index, step in enumerate(plan):
+            waited: list[str] = []
+            if step.get("wait_followup"):
+                waited = _wait_followups(app, config, followups, until_any=True, timeout=float(step["wait_followup"]),
+                                         orchestration=env.orchestration, thread_id=thread_id)
+                all_followups += waited
+            receipts = TurnReceipts(env.orchestration, thread_id, enabled=receipt_on)
+            replies = iter(step.get("replies") or [])
+            started = time.perf_counter()
+            result = app.invoke({"messages": [("user", step["question"])]}, config=config)
+            while result.get("__interrupt__"):
+                pending = result["__interrupt__"][0]
+                interrupt_actions.append(pending.value.get("action"))
+                interrupt_params.append(_plain(pending.value.get("params")))
+                reply = next(replies, None)
+                # 준비한 답변이 없으면 승인 대기를 남긴 채 종료한다(approval_flow가 실패로 채점).
+                if reply is None:
+                    break
+                used_replies.append(reply)
+                result = app.invoke(Command(resume={pending.id: reply}), config=config)
+            seconds = time.perf_counter() - started
+            approval_pending = bool(result.get("__interrupt__"))
+            llm_text = "" if approval_pending else extract_reply_text(result["messages"][-1].content)
+            turn_receipts = receipts.collect()
+            shown = "" if approval_pending else receipts.reply(llm_text, turn_receipts)
+            turns.append(
+                {
+                    "question": step["question"],
+                    "followups_before": waited,
+                    "answer": shown,
+                    "llm_answer": llm_text,
+                    "receipts": turn_receipts,
+                    "approval_pending": approval_pending,
+                    "executions": executions(env.orchestration, thread_id),
+                    "seconds": round(seconds, 3),
+                }
+            )
+            if approval_pending:
                 break
-            used_replies.append(reply)
-            result = app.invoke(Command(resume={pending.id: reply}), config=config)
 
-        approval_pending = bool(result.get("__interrupt__"))
+        # 처리 중으로 끝난 실행은 확정(후속 메시지)까지 기다린 뒤 최종 상태를 본다(시간 제한).
+        if not approval_pending:
+            all_followups += _wait_followups(app, config, followups, until_any=False, timeout=_followup_timeout(),
+                                             orchestration=env.orchestration, thread_id=thread_id)
+
         return {
-            "answer": "" if approval_pending else extract_reply_text(result["messages"][-1].content),
+            "answer": _conversation(turns, "answer", all_followups) if len(plan) > 1 else turns[0]["answer"],
+            "llm_answer": _conversation(turns, "llm_answer", all_followups) if len(plan) > 1 else turns[0]["llm_answer"],
+            "receipts": [text for turn in turns for text in turn["receipts"]],
+            "receipt_enabled": receipt_on,
             "approval": {
                 "interrupt_count": len(interrupt_actions),
                 "actions": interrupt_actions,
+                "params": interrupt_params,
                 "used_replies": used_replies,
                 "pending": approval_pending,
             },
+            "turns": turns,
+            "followups": all_followups,
+            "executions": executions(env.orchestration, thread_id),
+            "latency_seconds": turns[0]["seconds"],
             "initial_state": initial_state,
             "state": snapshot(env),
         }
@@ -333,3 +501,24 @@ def make_target(
         return result
 
     return target
+
+
+def _conversation(turns: list[dict], key: str, followups: list[str]) -> str:
+    """여러 차례 사례의 답: 차례별 답과 그 사이 후속 메시지 · 사용자 질문을 순서대로 이은 대화 기록."""
+    lines: list[str] = []
+    for index, turn in enumerate(turns):
+        lines += turn["followups_before"]
+        if index:
+            lines.append(f"(사용자) {turn['question']}")
+        lines.append(turn[key])
+    late = [m for m in followups if not any(m in t["followups_before"] for t in turns)]
+    lines += late
+    return "\n".join(lines)
+
+
+def _plain(value):
+    """승인 카드 params 를 JSON 으로 남길 수 있게(도메인 객체 · Enum · tuple)."""
+    from langgraph_mini.agent.propose_tools import _to_plain
+
+    plain = _to_plain(value)
+    return json.loads(json.dumps(plain, ensure_ascii=False, default=str))

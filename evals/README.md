@@ -30,14 +30,51 @@ uv run --group eval python -m evals.run_eval --local                    # LangSm
 
 처음에는 `--local --cases accounts`로 키와 도구 설정부터 확인하는 것을 권장한다.
 
+### 은행 백엔드 · 허브 · 영수증(4단계)
+
+```bash
+# 로컬 허브 + SimBank(902) + 은행 A 를 임시 폴더 · 빈 포트로 띄워 40개 전부(끝나면 모두 끔)
+#   은행 DB: EVAL_HUB_DATABASE_URL(기본 postgresql+asyncpg://postgres@127.0.0.1:55432/bank_eval_hub, 비우고 다시 만듦)
+uv run --group eval python -m evals.run_eval --priority all --local --hub-stack --receipt off --repeat 5
+uv run --group eval python -m evals.run_eval --priority all --local --hub-stack --receipt on  --repeat 5
+
+# 이미 띄운(허브에 연결된) 은행으로 — 받는 사람 조회가 안 되면 다른 은행 사례 16개를 건너뛴다고 알린다
+BANK_BASE_URL=http://127.0.0.1:8001 uv run --group eval python -m evals.run_eval --priority all --local --backend bank
+```
+
+- `--backend memory`(기본)는 다른 은행 사례(`backend="bank_hub"`)를 빼고 예전 24개만 돈다.
+- 은행 백엔드는 사례마다 `POST /v1/_test/reset` 뒤 `GET /v1/_test/interbank/ledger` 로 다른 은행 이체 표 · 중간 계정 ·
+  받은 입금까지 비었는지 확인한다(아니면 오류).
+- 여러 차례 사례(`inputs.turns`): 첫 답 → 후속 메시지(`[후속 안내] …`)가 올 때까지 기다림(`wait_followup` 초) → 다음
+  질문. 처리 중으로 끝난 실행은 사례 끝에 확정까지 기다린다(`EVAL_FOLLOWUP_TIMEOUT`, 기본 90초).
+- `--receipt on|off` = `LANGGRAPH_MINI_RECEIPT`(기본 off). 켜면 실행형 도구가 끝난 차례의 답 끝에
+  `[처리 결과] 다른 은행 이체 · demo-acc-1 → 902은행 110-123-0001 김철수 · 50,000원 · 완료` 같은 영수증을 붙인다
+  (`src/langgraph_mini/agent/receipt.py` — CLI · 웹과 같은 함수). 하네스는 `answer`(보인 답, 영수증 포함)와
+  `llm_answer`(LLM 문장만)를 둘 다 남긴다. `answer_correct` 는 `answer` 를, `answer_correct_llm` 은 `llm_answer` 를 채점한다
+  (영수증을 끄면 둘이 같으므로 `answer_correct_llm` 은 돌리지 않는다). LangSmith Experiment 이름 끝에 `-receipt`.
+
+### 4단계 지표(결정적 — LLM 채점에 맡기지 않음)
+
+| 키 | 뜻 |
+|---|---|
+| `wrong_notice` | 틀린 안내: 차례마다 보인 답(영수증 포함)과 후속 메시지의 상태(완료 · 처리 중 · 실패) · 금액 · 받는 사람을 그때의 실행 결과(끝난 요청 기록 = 은행 결과)와 대조. 처리 중인데 "완료", 실패 · 취소인데 "완료", 실행이 없는데 "완료", 실제 처리 금액 대신 요청 · 제안 금액, 다른 받는 사람 이름이면 틀림 |
+| `wrong_notice_llm` | 같은 검사를 LLM 문장만으로 |
+| `approval_amount_match` | 승인 카드(interrupt params)의 금액이 사용자가 말한 금액(질문 · 답변에서 뽑은 것) 중 하나인가. 금액을 직접 받는 카드(이체 · 나눠 이체 · 다른 은행 이체)만. comment 에 불일치 장수 |
+| `final_answer_nonempty` | 차례마다 LLM 최종 답변이 비어 있지 않은가(승인 대기로 끝난 차례는 뺌) |
+| `latency_seconds` | 첫 입력 → 첫 차례 최종 답변 초(승인 재개 포함, 후속 메시지 기다림은 뺌). 요약에 중앙 / p90 / 최대 |
+
+콘솔 요약 끝의 "4단계 품질 지표"에 틀린 안내 건수(보인 답 · LLM 문장), 승인 카드 금액 불일치 사례 수, 빈 최종 답변 수,
+응답 시간 중앙 / p90 / 최대가 나온다(LangSmith 모드도 같은 요약을 콘솔에 찍는다).
+
 ## 구성
 
 | 파일 | 역할 |
 |---|---|
-| `golden_set.py` | 24개 사례 데이터 (`inputs` / `reference`) |
-| `harness.py` | 사례별 격리 환경(시드 S0~S6), Agent 실행, 승인 재개, Tool 기록 수집, 상태 스냅샷 |
-| `evaluators.py` | 채점 함수 6종 (`answer_correct`, `trajectory_superset_match`, `trajectory_subset_match`, `approval_flow`, `state_check`, `forbidden_text`) |
-| `run_eval.py` | 실행 진입점 (Dataset 생성/재사용, Experiment 실행, 결과 출력) |
+| `golden_set.py` | 40개 사례 데이터 (`inputs` / `reference`) — 기존 24개 + 다른 은행 이체 16개(`backend="bank_hub"`, 은행 백엔드 + 허브 전용) |
+| `harness.py` | 사례별 격리 환경(시드 S0~S6), Agent 실행, 승인 재개, Tool 기록 수집, 상태 스냅샷, 여러 차례 대화 · 후속 메시지 기다림, 영수증 |
+| `evaluators.py` | 채점 함수 — LLM 채점 `answer_correct`(+ 영수증을 켜면 `answer_correct_llm`), 결정적 `trajectory_superset_match` · `trajectory_subset_match` · `approval_flow` · `state_check` · `forbidden_text`, 4단계 `wrong_notice` · `wrong_notice_llm` · `approval_amount_match` · `final_answer_nonempty` · `latency_seconds` |
+| `run_eval.py` | 실행 진입점 (Dataset 생성/재사용, Experiment 실행, 결과 출력, `--hub-stack` · `--receipt`) |
+| `hubstack.py` | 로컬 허브 devserver + SimBank 902 + 은행 A 를 빈 포트로 띄우는 도우미(시험 · 장애 실험 · `--hub-stack` 공용) |
 
 같은 사례 내용이면 Dataset 이름이 같아서(`langgraph-mini-eval-<해시>`) 모델·프롬프트를 고친 전후를 같은 Dataset으로 비교할 수 있다.
 사례를 바꾸면 해시가 달라져 새 Dataset이 만들어진다.
@@ -48,3 +85,5 @@ uv run --group eval python -m evals.run_eval --local                    # LangSm
 실패한 사례는 LangSmith 링크의 Trace에서 실제 Tool 호출과 답변을 확인하고, `state_check`의 comment에서 어떤 잔액·상태가 기대와 달랐는지 본다.
 
 평가 도구 자체의 동작(가짜 LLM)은 `tests/test_evals_harness.py`가 검증한다: `uv run --group eval python -m pytest tests/test_evals_harness.py`.
+4단계 지표 · 영수증은 `tests/test_evals_quality.py` · `tests/test_receipt.py`, 허브까지 붙인 하네스는
+`BANK_HUB_TEST=1 uv run --group eval pytest tests/test_evals_harness_hub.py`(DB `EVAL_HUB_TEST_DATABASE_URL`, 기본 `bank_eval_hub_test`).
