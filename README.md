@@ -23,7 +23,7 @@
 - **모의 시스템입니다.** 실제 돈 · 실제 은행과 무관합니다. 은행 코드 901 은 가상 은행, 902 는 허브 저장소의 가짜 은행(SimBank)입니다. 약관 검색에 쓰는 하나은행 약관은 참고용 공개 문서이며 PDF 는 저장소에 넣지 않았습니다(받는 스크립트만 있음).
 - 구성: 에이전트 웹 · CLI(이 저장소 `src/`), 은행 A 서버(`bank/`), 은행 간 중계 허브(별도 저장소 [clearing-hub](https://github.com/jjh7757/clearing-hub)).
 - 실행: `docker compose up -d --build` 한 번으로 에이전트 · 은행 A · 허브 + SimBank · Postgres · Redis 가 로컬에 뜹니다([실행 방법](docs/은행_에이전트_상세.md#docker-compose-로-띄우기로컬-전용)).
-- 처음 만든 단일 프로세스 데모는 AWS EC2 에 배포했었고, 지금은 데모 서버가 내려가 있습니다.
+- 데모: https://virtual-financial-services.ai-agent-develop.cloud/chat — AWS EC2(공용 서버)에 에이전트 웹 + 은행 A 두 컨테이너. 운영 허브에는 붙이지 않아 다른 은행 이체는 로컬 compose 에서만 됩니다. 방문자 모두가 같은 데모 사용자(홍길동)의 계좌를 씁니다([배포 방법](docs/은행_에이전트_상세.md#운영-데모aws-ec2)).
 
 ## 주요 기능
 ### 계좌 · 이체
