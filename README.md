@@ -6,6 +6,17 @@
 
 ![대화 · 승인 계층](설계초안/4_아키텍처_대화승인계층.svg)
 
+### 화면 — [데모](https://virtual-financial-services.ai-agent-develop.cloud/chat)
+
+| 승인 카드 | 처리 중 → 후속 알림 |
+|---|---|
+| ![승인 카드](docs/screens/screen_approval.png) | ![처리 중 → 후속 알림](docs/screens/screen_followup.png) |
+| 돈을 옮기는 요청은 실행 전에 승인 카드(무엇을 · 어디서 → 어디로 · 얼마)를 보여 줍니다. | 받는 은행이 늦으면 "처리 중"이라고 답하고, 확정되면 후속 알림을 보냅니다. 끝의 `[처리 결과]` 줄은 은행 결과로 만든 영수증입니다. |
+
+![운영자 추적](docs/screens/screen_ops_trace.png)
+
+운영자 추적 화면은 요청 하나를 대화의 말 → 승인 카드(내용 해시) → 실행 결과 → 은행 거래 → 허브 기록까지 한 화면에서 따라갑니다. 화면은 기능 목록만 주고 Google Stitch 가 만든 시안([design/stitch_1204](design/stitch_1204/))을 옮겼습니다.
+
 ---
 
 ## 안전 지표 — 장애 8가지 × 100번(LLM 없음)
