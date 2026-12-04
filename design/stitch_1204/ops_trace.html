@@ -1,0 +1,364 @@
+<!DOCTYPE html><html lang="ko"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>브이뱅크 운영자 요청 추적</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#7B4400',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#FFEEE1',
+        'on-primary-container': '#4B2800',
+        'brand-ochre': '#9A5B13',
+        'on-brand-ochre': '#FFFFFF',
+        'secondary': '#2B5B84',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#E8F1FF',
+        'on-secondary-container': '#154A72',
+        'surface': '#F8F9FA',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#F1F3F5',
+        'surface-container': '#E9ECEF',
+        'surface-container-high': '#DEE2E6',
+        'on-surface': '#1A1D21',
+        'on-surface-variant': '#495057',
+        'outline': '#6C757D',
+        'outline-variant': '#DEE2E6',
+        'success': '#166534',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#92400E',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+        'error-container': '#FFDAD6',
+        'on-error-container': '#93000A',
+        'inverse-surface': '#212529',
+        'inverse-on-surface': '#F8F9FA',
+      },
+      borderRadius: {
+        'sm': '2px',
+        'DEFAULT': '4px',
+        'md': '6px',
+        'lg': '8px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"IBM Plex Sans KR"', 'sans-serif'],
+        'headline': ['"IBM Plex Sans KR"', 'sans-serif'],
+        'title': ['"IBM Plex Sans KR"', 'sans-serif'],
+        'body': ['"IBM Plex Sans KR"', 'sans-serif'],
+        'label': ['"IBM Plex Sans KR"', 'sans-serif'],
+        'mono': ['"IBM Plex Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-md': ['18px', { lineHeight: '26px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '140ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans+KR:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- Shared Top App Bar -->
+    <header class="bg-surface-container-lowest border-b border-outline-variant sticky top-0 z-30">
+      <div class="max-w-[1440px] mx-auto px-page-margin h-14 flex items-center justify-between gap-6">
+        <div class="flex items-center gap-8">
+          <a href="../home-ai-summary/HomeAISummary.html" class="flex items-center gap-2.5">
+            <span class="w-7 h-7 rounded bg-primary text-on-primary flex items-center justify-center font-mono text-mono-md font-semibold">V</span>
+            <span data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">브이뱅크</span>
+          </a>
+          <nav aria-label="주 메뉴" class="flex items-center gap-1">
+            <a href="../home-ai-summary/HomeAISummary.html" class="px-3 py-1.5 rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-state-change">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">계좌</span>
+            </a>
+            <a href="../transfer-approval-flow/TransferApprovalFlow.html" class="px-3 py-1.5 rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-state-change">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">이체</span>
+            </a>
+            <a href="../home-ai-summary/HomeAISummary.html#cards-bills" class="px-3 py-1.5 rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-state-change">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">카드</span>
+            </a>
+            <a href="../home-ai-summary/HomeAISummary.html#cards-bills" class="px-3 py-1.5 rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-state-change">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">청구서</span>
+            </a>
+            <a href="#" aria-current="page" class="px-3 py-1.5 rounded bg-primary-container text-on-primary-container">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">운영자 추적</span>
+            </a>
+          </nav>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm px-2.5 py-1 rounded bg-secondary-container text-on-secondary-container">운영자 감사 모드</span>
+          <div class="flex items-center gap-2 pl-3 border-l border-outline-variant">
+            <span class="w-7 h-7 rounded bg-inverse-surface text-inverse-on-surface flex items-center justify-center font-label text-label-sm">운</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">운영팀 이지훈</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Token Entry & Filter Strip -->
+    <div class="bg-surface-container-lowest border-b border-outline-variant">
+      <div class="max-w-[1440px] mx-auto px-page-margin py-3 flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">요청 종단간(End-to-End) 추적</h1>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">대화의 말 → 승인 카드 → 실행 결과 → 은행 원장 → 은행 간 중계 기록</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <div class="relative flex items-center">
+            <span class="material-symbols-outlined text-[18px] text-outline absolute left-3 pointer-events-none" aria-hidden="true">search</span>
+            <input id="token-input" type="search" value="req_20261203_8f92a" aria-label="요청 토큰 입력" class="w-64 pl-9 pr-3 py-1.5 rounded bg-surface-container-low border border-outline-variant text-mono-md font-mono text-on-surface focus:border-secondary focus:ring-1 focus:ring-secondary">
+          </div>
+          <button type="button" class="px-3.5 py-1.5 rounded bg-primary text-on-primary hover:bg-brand-ochre text-label-lg font-label">토큰 조회</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main 2-Column Trace Workspace -->
+    <main class="flex-1 max-w-[1440px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12">
+      <!-- Left 32% (4 cols): Request List -->
+      <aside class="lg:col-span-4 bg-surface-container-low border-r border-outline-variant p-4 flex flex-col gap-3 min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+        <div class="flex items-center justify-between">
+          <h2 data-design-text-token="title-md" class="font-title text-title-md text-on-surface">최근 AI 요청 목록</h2>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">3건</span>
+        </div>
+
+        <!-- Request Item 1 (Selected) -->
+        <div role="button" tabindex="0" onclick="selectTrace(&#39;req_20261203_8f92a&#39;)" class="bg-surface-container-lowest border border-secondary rounded p-3.5 flex flex-col gap-2 cursor-pointer">
+          <div class="flex items-center justify-between gap-2">
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-secondary font-semibold">req_20261203_8f92a</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm px-2 py-0.5 rounded bg-warning-container text-on-warning-container">처리 중</span>
+          </div>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface font-semibold">&#34;국민은행 482901-04-112930으로 100만원 남기고 다 보내줘&#34;</p>
+          <div class="flex items-center justify-between text-on-surface-variant">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">김민지 · 조건부 타행 이체</span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm">16:18:04</span>
+          </div>
+        </div>
+
+        <!-- Request Item 2 -->
+        <div role="button" tabindex="0" onclick="selectTrace(&#39;req_20261203_7c10b&#39;)" class="bg-surface-container-lowest border border-outline-variant hover:border-secondary rounded p-3.5 flex flex-col gap-2 cursor-pointer transition-colors duration-state-change">
+          <div class="flex items-center justify-between gap-2">
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant">req_20261203_7c10b</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm px-2 py-0.5 rounded bg-success-container text-on-success-container">완료</span>
+          </div>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface">&#34;생활비 통장에서 미납 청구서 2건 한꺼번에 내줘&#34;</p>
+          <div class="flex items-center justify-between text-on-surface-variant">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">김민지 · 청구서 일괄 납부</span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm">16:05:22</span>
+          </div>
+        </div>
+
+        <!-- Request Item 3 -->
+        <div role="button" tabindex="0" onclick="selectTrace(&#39;req_20261203_5a04d&#39;)" class="bg-surface-container-lowest border border-outline-variant hover:border-secondary rounded p-3.5 flex flex-col gap-2 cursor-pointer transition-colors duration-state-change">
+          <div class="flex items-center justify-between gap-2">
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant">req_20261203_5a04d</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm px-2 py-0.5 rounded bg-error-container text-on-error-container">실패</span>
+          </div>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface">&#34;체크카드 분실 정지하고 재발급 신청해 줘&#34;</p>
+          <div class="flex items-center justify-between text-on-surface-variant">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">박준호 · 카드 분실·재발급</span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm">15:41:10</span>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Right 68% (8 cols): 5-Stage Trace Inspector -->
+      <section class="lg:col-span-8 p-page-margin flex flex-col gap-5">
+        <!-- Pipeline Header -->
+        <div class="bg-surface-container-lowest border border-outline-variant rounded p-4 flex flex-wrap items-center justify-between gap-4">
+          <div class="flex flex-col gap-1">
+            <div class="flex items-center gap-2">
+              <span data-design-text-token="mono-md" class="font-mono text-mono-md text-secondary font-semibold">req_20261203_8f92a</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm px-2 py-0.5 rounded bg-warning-container text-on-warning-container">처리 중 (타행 응답 대기)</span>
+            </div>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant">고객: 김민지 (cust_10492) · 채널: 인터넷뱅킹 AI 상담</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant">추적 단계: 5 / 5 기록됨</span>
+          </div>
+        </div>
+
+        <!-- Stage 1 & Stage 2 Grid -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+          <!-- Stage 1: 대화의 말 -->
+          <article class="bg-surface-container-lowest border border-outline-variant rounded p-4 flex flex-col gap-3 h-full">
+            <header class="flex items-center justify-between pb-2 border-b border-outline-variant">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface">1. 대화의 말 &amp; 의도 분석</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant">16:17:48</span>
+            </header>
+            <div class="bg-surface-container-low rounded p-3">
+              <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface">&#34;국민은행 482901-04-112930으로 100만원 남기고 다 보내줘.&#34;</p>
+            </div>
+            <div class="flex flex-col gap-1">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">추출된 파라미터</span>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface">intent: CONDITIONAL_TRANSFER · keep: 1,000,000 KRW · target: KB 482901-04-112930</p>
+            </div>
+          </article>
+
+          <!-- Stage 2: 승인 카드 -->
+          <article class="bg-surface-container-lowest border border-outline-variant rounded p-4 flex flex-col gap-3 h-full">
+            <header class="flex items-center justify-between pb-2 border-b border-outline-variant">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface">2. 승인 카드 스냅샷</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-success">사용자 승인 (16:18:04)</span>
+            </header>
+            <div class="grid grid-cols-1 gap-1.5">
+              <div class="flex justify-between">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">카드 ID</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface">apr_99210</span>
+              </div>
+              <div class="flex justify-between">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">무엇을</span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">조건부 타행 이체</span>
+              </div>
+              <div class="flex justify-between">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">어디서 → 어디로</span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">110-482-991042 → 국민 김현숙</span>
+              </div>
+              <div class="flex justify-between">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">얼마를</span>
+                <span data-design-text-token="body-md" class="font-body text-body-md font-semibold text-primary tabular-nums">3,820,500원</span>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <!-- Stage 3 & Stage 4 Grid -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+          <!-- Stage 3: 실행 결과 -->
+          <article class="bg-surface-container-lowest border border-outline-variant rounded p-4 flex flex-col gap-3 h-full">
+            <header class="flex items-center justify-between pb-2 border-b border-outline-variant">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface">3. 실행 결과</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm px-2 py-0.5 rounded bg-warning-container text-on-warning-container">PENDING_INTERBANK</span>
+            </header>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface">
+              브이뱅크 출금 보류는 완료되었으나, 상대 은행 수신 확인 응답이 지연되어 <strong class="font-semibold">처리 중</strong> 상태로 응답했습니다.
+            </p>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant">HTTP 202 Accepted · retry_policy: 3회 자동 폴링</span>
+          </article>
+
+          <!-- Stage 4: 은행 거래 · 상태 변화 -->
+          <article class="bg-surface-container-lowest border border-outline-variant rounded p-4 flex flex-col gap-3 h-full">
+            <header class="flex items-center justify-between pb-2 border-b border-outline-variant">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface">4. 은행 거래 · 상태 변화</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant">TXN-20261203-7741</span>
+            </header>
+            <div class="grid grid-cols-1 gap-1.5">
+              <div class="flex justify-between">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">계좌 번호</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface">110-482-991042</span>
+              </div>
+              <div class="flex justify-between">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">가용 잔액 변화</span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface tabular-nums">4,820,500원 → 1,000,000원</span>
+              </div>
+              <div class="flex justify-between">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">지급 보류액</span>
+                <span data-design-text-token="body-md" class="font-body text-body-md font-semibold text-warning tabular-nums">3,820,500원 (HOLD)</span>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <!-- Stage 5: 은행 간 중계 기록 Table -->
+        <article class="bg-surface-container-lowest border border-outline-variant rounded overflow-hidden flex flex-col">
+          <header class="px-4 py-3 bg-surface-container-low border-b border-outline-variant flex items-center justify-between">
+            <h2 data-design-text-token="title-md" class="font-title text-title-md text-on-surface">5. 은행 간 중계 기록 (Interbank Relay Log)</h2>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant">trace_id: tr_9920184a</span>
+          </header>
+          <div data-component-id="table-standard" data-component-type="table" data-component-variant="standard" class="bg-surface-container-lowest rounded overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-outline-variant bg-surface-container-lowest">
+                  <th scope="col" class="px-4 py-2.5 text-on-surface-variant"><span data-design-text-token="label-sm" class="font-label text-label-sm">시각</span></th>
+                  <th scope="col" class="px-4 py-2.5 text-on-surface-variant"><span data-design-text-token="label-sm" class="font-label text-label-sm">구간 (Hop)</span></th>
+                  <th scope="col" class="px-4 py-2.5 text-on-surface-variant"><span data-design-text-token="label-sm" class="font-label text-label-sm">전문 코드</span></th>
+                  <th scope="col" class="px-4 py-2.5 text-on-surface-variant text-right"><span data-design-text-token="label-sm" class="font-label text-label-sm">응답 시간</span></th>
+                  <th scope="col" class="px-4 py-2.5 text-on-surface-variant text-right"><span data-design-text-token="label-sm" class="font-label text-label-sm">결과</span></th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-outline-variant">
+                <tr>
+                  <td class="px-4 py-2.5 tabular-nums text-on-surface-variant"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm">16:18:04.112</span></td>
+                  <td class="px-4 py-2.5 text-on-surface"><span data-design-text-token="body-md" class="font-body text-body-md">브이뱅크 코어 → 금융결제원(KFTC)</span></td>
+                  <td class="px-4 py-2.5 text-on-surface-variant"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm">MSG_0200_TR</span></td>
+                  <td class="px-4 py-2.5 text-right tabular-nums text-on-surface-variant"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm">42ms</span></td>
+                  <td class="px-4 py-2.5 text-right"><span data-design-text-token="label-sm" class="font-label text-label-sm px-2 py-0.5 rounded bg-success-container text-on-success-container">ACK (0000)</span></td>
+                </tr>
+                <tr>
+                  <td class="px-4 py-2.5 tabular-nums text-on-surface-variant"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm">16:18:07.154</span></td>
+                  <td class="px-4 py-2.5 text-on-surface"><span data-design-text-token="body-md" class="font-body text-body-md">금융결제원(KFTC) → 국민은행 수신 게이트웨이</span></td>
+                  <td class="px-4 py-2.5 text-on-surface-variant"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm">MSG_0210_RCV</span></td>
+                  <td class="px-4 py-2.5 text-right tabular-nums text-on-surface-variant"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm">3,000ms</span></td>
+                  <td class="px-4 py-2.5 text-right"><span data-design-text-token="label-sm" class="font-label text-label-sm px-2 py-0.5 rounded bg-warning-container text-on-warning-container">TIMEOUT (대기)</span></td>
+                </tr>
+                <tr>
+                  <td class="px-4 py-2.5 tabular-nums text-on-surface-variant"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm">16:18:12.201</span></td>
+                  <td class="px-4 py-2.5 text-on-surface"><span data-design-text-token="body-md" class="font-body text-body-md">중계 상태 폴링 #1 (자동 재확인 예약)</span></td>
+                  <td class="px-4 py-2.5 text-on-surface-variant"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm">MSG_0800_CHK</span></td>
+                  <td class="px-4 py-2.5 text-right tabular-nums text-on-surface-variant"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm">18ms</span></td>
+                  <td class="px-4 py-2.5 text-right"><span data-design-text-token="label-sm" class="font-label text-label-sm px-2 py-0.5 rounded bg-warning-container text-on-warning-container">처리 중</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    function selectTrace(token) {
+      document.getElementById('token-input').value = token;
+    }
+  </script>
+
+
+</body></html>

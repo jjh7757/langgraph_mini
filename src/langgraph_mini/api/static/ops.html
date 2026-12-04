@@ -3,90 +3,362 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light" />
 <title>운영자 추적</title>
 <style>
+  /* 12-04 Stitch 시안(design/stitch_1204/ops_trace)의 theme — chat.html 과 같은 CSS 변수. 바깥 CSS · 글꼴 · 아이콘 파일 없음 */
   :root {
-    --primary: #17204a; --accent: #4a5cf5; --accent-soft: #eef0ff; --mint: #12b886; --danger: #e5484d;
-    --bg: #eef1f6; --card: #ffffff; --text: #17204a; --text-sub: #737a94; --border: #e7e9f2;
+    --primary: #7b4400; --on-primary: #ffffff; --primary-container: #ffeee1; --on-primary-container: #4b2800; --brand-ochre: #9a5b13;
+    --secondary: #2b5b84; --on-secondary: #ffffff; --secondary-container: #e8f1ff; --on-secondary-container: #154a72;
+    --surface: #f8f9fa; --surface-lowest: #ffffff; --surface-low: #f1f3f5; --surface-container: #e9ecef; --surface-high: #dee2e6;
+    --on-surface: #1a1d21; --on-surface-variant: #495057; --outline: #6c757d; --outline-variant: #dee2e6;
+    --success: #166534; --success-container: #dcfce7; --on-success-container: #14532d;
+    --warning: #92400e; --warning-container: #fef3c7; --on-warning-container: #78350f;
+    --error: #ba1a1a; --on-error: #ffffff; --error-container: #ffdad6; --on-error-container: #93000a;
+    --inverse-surface: #212529; --inverse-on-surface: #f8f9fa;
+    --radius-sm: 2px; --radius: 4px; --radius-md: 6px; --radius-lg: 8px; --radius-full: 9999px;
+    --gutter-xs: 4px; --gutter-sm: 8px; --gutter-md: 12px; --gutter-lg: 16px; --gutter-xl: 24px; --section: 32px; --page-margin: 24px;
+    --font-sans: "Pretendard", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    --type-headline-lg: 700 24px/32px var(--font-sans);
+    --type-headline-md: 600 18px/26px var(--font-sans);
+    --type-title-md: 600 15px/22px var(--font-sans);
+    --type-body-lg: 400 15px/24px var(--font-sans);
+    --type-body-md: 400 13px/20px var(--font-sans);
+    --type-label-lg: 600 13px/18px var(--font-sans);
+    --type-label-sm: 500 12px/16px var(--font-sans);
+    --type-mono-md: 500 13px/20px var(--font-mono);
+    --type-mono-sm: 500 12px/16px var(--font-mono);
+    --dur-state: 100ms; --ease-state: ease-out;
+    --topbar-h: 56px;
   }
   * { box-sizing: border-box; }
-  body { font-family: "Pretendard", system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg);
-         color: var(--text); margin: 0; padding: 24px; }
-  h1 { font-size: 1.2rem; margin: 0 0 12px; } h2 { font-size: 1rem; margin: 0 0 8px; }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
-  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  input { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font: inherit; min-width: 260px; }
-  button { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 8px 14px; font: inherit; cursor: pointer; }
-  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
-  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
-  tr.click { cursor: pointer; } tr.click:hover { background: var(--accent-soft); }
-  .sub { color: var(--text-sub); font-size: .85rem; }
-  .step { border-left: 3px solid var(--accent); padding-left: 12px; }
-  .ok { color: var(--mint); } .bad { color: var(--danger); }
-  pre { background: #f7f8fc; border: 1px solid var(--border); border-radius: 8px; padding: 10px; overflow-x: auto;
-        font-size: .8rem; white-space: pre-wrap; word-break: break-all; margin: 6px 0; }
-  .mono { font-family: ui-monospace, Consolas, monospace; font-size: .85rem; }
+  html, body { margin: 0; }
+  body { font: var(--type-body-md); background: var(--surface); color: var(--on-surface); -webkit-font-smoothing: antialiased; }
+  h1, h2, h3, p { margin: 0; }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--secondary); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+  .muted { color: var(--on-surface-variant); }
+  .mono { font: var(--type-mono-sm); }
+  .t-title-md { font: var(--type-title-md); letter-spacing: -0.1px; }
+  .t-label-sm { font: var(--type-label-sm); letter-spacing: 0.2px; }
+  .t-label-lg { font: var(--type-label-lg); }
+
+  /* 위 메뉴 */
+  #topbar {
+    position: sticky; top: 0; z-index: 20; height: var(--topbar-h); display: flex; align-items: center; justify-content: space-between;
+    gap: var(--gutter-xl); padding: 0 var(--page-margin); background: var(--surface-lowest); border-bottom: 1px solid var(--outline-variant);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font: var(--type-headline-md); }
+  .brand-mark { width: 28px; height: 28px; border-radius: var(--radius); background: var(--primary); color: var(--on-primary); display: flex; align-items: center; justify-content: center; font: 600 13px/20px var(--font-mono); }
+  .token-row { display: flex; align-items: center; gap: var(--gutter-sm); }
+  .input { padding: 7px 10px; border: 1px solid var(--outline-variant); border-radius: var(--radius); background: var(--surface-lowest); font: var(--type-body-md); min-width: 0; }
+  .input:focus { outline: none; border-color: var(--secondary); box-shadow: 0 0 0 1px var(--secondary); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--gutter-sm); padding: 7px 12px; border-radius: var(--radius); border: 1px solid transparent; font: var(--type-label-lg); white-space: nowrap; transition: background-color var(--dur-state) var(--ease-state); }
+  .btn-primary { background: var(--primary); color: var(--on-primary); }
+  .btn-primary:hover { background: var(--brand-ochre); }
+  .btn-outline { background: var(--surface-lowest); border-color: var(--outline-variant); }
+  .btn-outline:hover { background: var(--surface-low); }
+  .btn-sm { padding: 4px 8px; font: var(--type-label-sm); }
+
+  /* 머리 줄 */
+  .subbar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--gutter-md);
+    padding: var(--gutter-md) var(--page-margin); background: var(--surface-lowest); border-bottom: 1px solid var(--outline-variant);
+  }
+  .subbar-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--gutter-md); }
+  .subbar-title h1 { font: var(--type-headline-md); }
+  .search { display: flex; align-items: center; gap: var(--gutter-sm); }
+  .search .input { width: 300px; font: var(--type-mono-sm); padding: 8px 10px; background: var(--surface-low); }
+  #msg:empty { display: none; }
+  #msg.err { color: var(--error); }
+
+  /* 배치: 왼쪽 최근 요청, 오른쪽 단계별 칸 */
+  #layout { display: grid; grid-template-columns: 380px minmax(0, 1fr); align-items: start; }
+  #side {
+    position: sticky; top: var(--topbar-h); max-height: calc(100vh - var(--topbar-h)); min-height: calc(100vh - var(--topbar-h)); overflow-y: auto;
+    padding: var(--gutter-lg); background: var(--surface-low); border-right: 1px solid var(--outline-variant);
+  }
+  .side-head { display: flex; align-items: center; gap: var(--gutter-sm); margin-bottom: var(--gutter-md); }
+  .side-head h2 { flex: 1; }
+  #list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--gutter-sm); }
+  .req {
+    width: 100%; display: flex; flex-direction: column; gap: 6px; padding: var(--gutter-md) var(--gutter-lg); text-align: left;
+    background: var(--surface-lowest); border: 1px solid var(--outline-variant); border-radius: var(--radius); transition: border-color var(--dur-state) var(--ease-state);
+  }
+  .req:hover { border-color: var(--outline); }
+  .req[aria-current="true"] { border-color: var(--secondary); box-shadow: inset 0 0 0 1px var(--secondary); }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: var(--gutter-sm); }
+  .req .mono, .id { color: var(--secondary); word-break: break-all; }
+  #detail { padding: var(--gutter-xl); display: flex; flex-direction: column; gap: var(--gutter-lg); min-width: 0; }
+  .card { background: var(--surface-lowest); border: 1px solid var(--outline-variant); border-radius: var(--radius); padding: var(--gutter-lg) 20px; min-width: 0; }
+  .card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--gutter-sm); padding-bottom: var(--gutter-sm); margin-bottom: var(--gutter-md); border-bottom: 1px solid var(--outline-variant); }
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gutter-lg); align-items: start; }
+  .stack { display: flex; flex-direction: column; gap: var(--gutter-sm); }
+  .sub { color: var(--on-surface-variant); font: var(--type-label-sm); margin-top: var(--gutter-md); margin-bottom: var(--gutter-xs); }
+  .quote { padding: var(--gutter-md); background: var(--surface-low); border-radius: var(--radius); font: var(--type-body-lg); white-space: pre-wrap; word-break: break-word; }
+  .kv { display: flex; align-items: baseline; justify-content: space-between; gap: var(--gutter-md); }
+  .kv .k { font: var(--type-label-sm); color: var(--on-surface-variant); flex-shrink: 0; }
+  .kv .v { text-align: right; font-weight: 600; word-break: break-all; }
+  .kv .v.mono { font: var(--type-mono-sm); }
+  .talk { display: flex; flex-direction: column; gap: var(--gutter-sm); }
+  .talk-item { display: flex; flex-direction: column; gap: 2px; }
+  .talk-item .text { white-space: pre-wrap; word-break: break-word; padding: var(--gutter-sm) 10px; border-radius: var(--radius); background: var(--surface-low); }
+  .talk-item.user .text { background: var(--secondary-container); color: var(--on-secondary-container); }
+  .problem { color: var(--on-error-container); background: var(--error-container); padding: 6px 10px; border-radius: var(--radius); }
+  pre {
+    margin: 6px 0 0; padding: 10px; overflow-x: auto; white-space: pre-wrap; word-break: break-all;
+    background: var(--surface-low); border: 1px solid var(--outline-variant); border-radius: var(--radius); font: var(--type-mono-sm);
+  }
+  details { margin-top: var(--gutter-sm); }
+  summary { cursor: pointer; color: var(--secondary); font: var(--type-label-lg); }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--outline-variant); border-radius: var(--radius); margin-top: 6px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { padding: 8px 12px; text-align: left; background: var(--surface-low); border-bottom: 1px solid var(--outline-variant); font: var(--type-label-sm); color: var(--on-surface-variant); white-space: nowrap; }
+  td { padding: 8px 12px; border-bottom: 1px solid var(--outline-variant); font: var(--type-mono-sm); vertical-align: top; white-space: nowrap; }
+  td.wrap { white-space: normal; word-break: break-word; min-width: 180px; }
+  tr:last-child td { border-bottom: 0; }
+  .table-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gutter-sm); margin-top: var(--gutter-md); font: var(--type-label-lg); }
+  .placeholder { padding: 40px; text-align: center; color: var(--on-surface-variant); border: 1px dashed var(--outline-variant); border-radius: var(--radius); }
+
+  .badge { display: inline-flex; align-items: center; gap: var(--gutter-xs); padding: 2px 8px; border-radius: var(--radius); font: var(--type-label-sm); letter-spacing: 0.2px; white-space: nowrap; }
+  .badge-success { background: var(--success-container); color: var(--on-success-container); }
+  .badge-warning { background: var(--warning-container); color: var(--on-warning-container); }
+  .badge-error { background: var(--error-container); color: var(--on-error-container); }
+  .badge-info { background: var(--secondary-container); color: var(--on-secondary-container); }
+  .badge-neutral { background: var(--surface-low); color: var(--on-surface-variant); }
+
+  @media (max-width: 1023px) {
+    #topbar { height: auto; flex-wrap: wrap; gap: var(--gutter-sm); padding: var(--gutter-sm) var(--gutter-lg); }
+    .token-row { flex: 1 1 100%; } .token-row .input { flex: 1; }
+    .subbar { padding: var(--gutter-md) var(--gutter-lg); }
+    .search { flex: 1 1 100%; } .search .input { width: auto; flex: 1; }
+    #layout { grid-template-columns: 1fr; }
+    #side { position: static; max-height: none; min-height: 0; border-right: 0; border-bottom: 1px solid var(--outline-variant); }
+    #detail { padding: var(--gutter-lg); }
+    .grid2 { grid-template-columns: 1fr; }
+  }
 </style>
 </head>
 <body>
-<h1>운영자 추적 <span class="sub">— 대화의 말 → 승인 카드 → Orchestration 결과 → 은행 A → 허브</span></h1>
-<div class="card row">
-  <input id="token" type="password" placeholder="운영자 토큰(X-Ops-Token)" />
-  <button id="save">토큰 쓰기</button>
-  <input id="rid" placeholder="request_id(= tool_call_id = Idempotency-Key)" />
-  <button id="open">열기</button>
-  <span id="msg" class="sub"></span>
+<header id="topbar">
+  <div class="brand"><span class="brand-mark" aria-hidden="true">V</span><span>브이뱅크</span><span class="badge badge-info">운영자 추적</span></div>
+  <div class="token-row">
+    <label for="token" class="t-label-sm muted">운영자 토큰</label>
+    <input id="token" class="input" type="password" placeholder="X-Ops-Token" autocomplete="off" />
+    <button type="button" id="save" class="btn btn-outline">토큰 쓰기</button>
+  </div>
+</header>
+<div class="subbar">
+  <div class="subbar-title">
+    <h1>요청 종단간 추적</h1>
+    <span class="t-label-sm muted">대화의 말 → 승인 카드 → Orchestration 결과 → 은행 A → 허브</span>
+  </div>
+  <span id="msg" class="t-label-sm" role="status" aria-live="polite"></span>
+  <form class="search" id="search">
+    <input id="rid" class="input" placeholder="request_id(= tool_call_id = Idempotency-Key)" aria-label="request_id" autocomplete="off" />
+    <button type="submit" id="open" class="btn btn-primary">열기</button>
+  </form>
 </div>
-<div class="card"><h2>최근 요청</h2><table id="list"><thead><tr><th>시각</th><th>request_id</th><th>action</th><th>상태</th><th>결과</th></tr></thead><tbody></tbody></table></div>
-<div id="detail"></div>
+<div id="layout">
+  <aside id="side" aria-labelledby="side-title">
+    <div class="side-head">
+      <h2 class="t-title-md" id="side-title">최근 요청</h2>
+      <span class="t-label-sm muted" id="count"></span>
+      <button type="button" id="reload" class="btn btn-outline btn-sm">새로 고침</button>
+    </div>
+    <ul id="list"></ul>
+  </aside>
+  <main id="detail">
+    <div class="placeholder">토큰을 쓴 뒤 왼쪽에서 요청을 고르거나 request_id 를 넣어 여세요.</div>
+  </main>
+</div>
 <script>
+/* 모든 서버 · 사용자 글은 textContent(텍스트 노드)로 — 이 파일은 innerHTML 을 쓰지 않는다(HTML 로 해석하지 않음). */
 const $ = (id) => document.getElementById(id);
-const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
-const pre = (v) => `<pre>${esc(typeof v === "string" ? v : JSON.stringify(v, null, 2))}</pre>`;
+function h(tag, props, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props || {})) {
+    if (value == null || value === false) continue;
+    if (key === "class") node.className = value;
+    else if (key === "text") node.textContent = value;
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else node.setAttribute(key, value === true ? "" : value);
+  }
+  for (const child of children.flat()) {
+    if (child == null || child === false) continue;
+    node.append(child instanceof Node ? child : String(child));
+  }
+  return node;
+}
+const str = (v) => (v == null || v === "" ? "-" : typeof v === "string" ? v : JSON.stringify(v));
+const json = (v) => (typeof v === "string" ? v : JSON.stringify(v, null, 2));
+const pre = (v) => h("pre", { text: json(v) });
+const raw = (label, v, open) => h("details", { open: !!open }, h("summary", { text: label }), pre(v));
+const kv = (k, v, mono) => h("div", { class: "kv" }, h("span", { class: "k", text: k }), h("span", { class: "v" + (mono ? " mono" : ""), text: str(v) }));
+const kvNode = (k, ...nodes) => h("div", { class: "kv" }, h("span", { class: "k", text: k }), h("span", { class: "v" }, ...nodes));
+const badge = (text, tone) => h("span", { class: `badge badge-${tone}`, text });
+// 상태는 글자로도(색만으로 나타내지 않음). 서버 값: 요청 대기 · 거절됨 · 완료 · 실패 · 처리중, 결과 성공 · 실패 · 처리중
+const TONE = { "완료": "success", "성공": "success", "처리중": "warning", "대기": "info", "실패": "error", "거절됨": "error" };
+const statusBadge = (v, empty) => (v ? badge(v === "처리중" ? "처리 중" : v, TONE[v] || "neutral") : badge(empty || "기록 없음", "neutral"));
+
 $("token").value = sessionStorage.getItem("opsToken") || "";
 $("save").onclick = () => { sessionStorage.setItem("opsToken", $("token").value); loadList(); };
-$("open").onclick = () => loadTrace($("rid").value.trim());
+$("search").addEventListener("submit", (e) => { e.preventDefault(); loadTrace($("rid").value.trim()); });
+$("reload").onclick = () => loadList();
 
 async function api(path) {
-  const res = await fetch(path, {headers: {"X-Ops-Token": sessionStorage.getItem("opsToken") || ""}});
-  if (!res.ok) { $("msg").textContent = `${res.status} ${(await res.json().catch(() => ({}))).detail || ""}`; return null; }
-  $("msg").textContent = ""; return res.json();
+  const res = await fetch(path, { headers: { "X-Ops-Token": sessionStorage.getItem("opsToken") || "" } });
+  if (!res.ok) {
+    $("msg").textContent = `${res.status} ${(await res.json().catch(() => ({}))).detail || ""}`;
+    $("msg").className = "t-label-sm err";
+    return null;
+  }
+  $("msg").textContent = "";
+  $("msg").className = "t-label-sm";
+  return res.json();
 }
 
+let currentId = null;
 async function loadList() {
-  const data = await api("/ops/api/requests?limit=50"); if (!data) return;
-  $("list").querySelector("tbody").innerHTML = data.requests.map((r) =>
-    `<tr class="click" data-id="${esc(r.request_id)}"><td>${esc(r.at)}</td><td class="mono">${esc(r.request_id)}</td>` +
-    `<td>${esc(r.action)}</td><td>${esc(r.status)}</td><td>${esc(r.result)}</td></tr>`).join("");
-  document.querySelectorAll("tr.click").forEach((tr) => tr.onclick = () => loadTrace(tr.dataset.id));
+  const data = await api("/ops/api/requests?limit=50");
+  if (!data) return;
+  const list = $("list");
+  list.replaceChildren();
+  $("count").textContent = `${data.requests.length}건`;
+  if (data.requests.length === 0) list.append(h("li", { class: "muted", text: "기록된 요청이 없어요" }));
+  data.requests.forEach((r) => {
+    list.append(h("li", {}, h("button", { type: "button", class: "req", "data-id": r.request_id,
+      "aria-current": r.request_id === currentId ? "true" : null, onclick: () => loadTrace(r.request_id) },
+      h("span", { class: "row" }, h("span", { class: "mono", text: r.request_id }), statusBadge(r.status)),
+      h("span", { class: "t-label-lg", text: str(r.action) }),
+      h("span", { class: "row t-label-sm muted" }, h("span", { text: `결과 ${str(r.result)}` }), h("span", { class: "mono", text: str(r.at) })))));
+  });
+}
+function markCurrent() {
+  document.querySelectorAll("#list .req").forEach((b) => {
+    if (b.dataset.id === currentId) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+  });
 }
 
-function section(title, body) { return `<div class="card step"><h2>${title}</h2>${body}</div>`; }
+function section(title, right, ...body) {
+  return h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", { class: "t-title-md", text: title }), right), ...body);
+}
+const WRAP = new Set(["text", "reason", "error", "new_params", "fail_message"]);  // 긴 글 칸만 줄바꿈, 나머지는 가로 스크롤
+// 배열의 칸 중 글자 · 숫자 칸만 표로(중첩된 값은 글자로 펴서 · 전체는 아래 원문에서)
+function table(rows, cols) {
+  if (!rows || rows.length === 0) return null;
+  const scalar = (v) => v == null || typeof v !== "object";
+  const keys = cols || [...new Set(rows.flatMap((r) => Object.keys(r).filter((k) => scalar(r[k]))))];
+  return h("div", { class: "table-wrap" }, h("table", {},
+    h("thead", {}, h("tr", {}, keys.map((k) => h("th", { text: k })))),
+    h("tbody", {}, rows.map((r) => h("tr", {}, keys.map((k) => h("td", { class: WRAP.has(k) ? "wrap" : null, text: str(r[k]) })))))));
+}
+function talk(messages) {
+  return h("div", { class: "talk" }, messages.map((m) => h("div", { class: "talk-item " + (m.role === "user" ? "user" : "bot") },
+    h("span", { class: "t-label-sm muted", text: `${str(m.at)} · ${m.role === "user" ? "사용자" : "답"}` }),
+    h("div", { class: "text", text: str(m.text) }))));
+}
 
 async function loadTrace(id) {
-  if (!id) return; const t = await api(`/ops/api/trace/${encodeURIComponent(id)}`); if (!t) return;
+  if (!id) return;
+  const t = await api(`/ops/api/trace/${encodeURIComponent(id)}`);
+  if (!t) return;
+  currentId = id;
   $("rid").value = id;
-  const a = t.approval, o = t.orchestration, b = t.bank, h = t.hub;
-  let html = section("추적 ID", pre(t.trace_keys));
-  // 6단계: 그 요청의 차례(사용자 말 → 최종 답)를 먼저, 같은 대화의 나머지 말은 접어 둔다
+  markCurrent();
+  const a = t.approval, o = t.orchestration, b = t.bank, hub = t.hub;
   const c = t.conversation, turn = c.turn || [], others = c.others || [];
-  const talk = (ms) => ms.map((m) => `<div><span class="sub">${esc(m.at)} · ${m.role === "user" ? "사용자" : "답"}</span>` +
-    `<pre>${esc(m.text)}</pre></div>`).join("");
-  html += section("1. 대화의 말", `<div>${esc(c.said?.text) || "<span class=sub>(기록 없음)</span>"}</div>` +
-    `<div class="sub">thread ${esc(c.thread_id)} · ${esc(c.said?.at)}</div>` +
-    "<div class=sub>이 요청의 차례</div>" + (turn.length ? talk(turn) : "<div class=sub>(기록 없음)</div>") +
-    (others.length ? `<details><summary class="sub">같은 대화의 다른 말 ${others.length}개</summary>${talk(others)}</details>` : ""));
-  html += section("2. 승인 카드", `<div>${esc(a.action)} · 승인 내용 해시 <span class="mono">${esc(a.params_hash)}</span></div>` +
-    `<div class="sub">제안 ${esc(a.proposed?.at)} · 승인 ${esc(a.approved?.at) || "-"} ${a.approved ? (a.approved.hash_matches ? '<span class="ok">해시 일치</span>' : '<span class="bad">해시 다름</span>') : ""}</div>` +
-    pre(a.params) + "<div class=sub>답한 말</div>" + pre(a.replies.map((r) => ({at: r.at, text: r.text, decision: r.decision, new_params: r.new_params}))) +
-    (a.revisions.length ? "<div class=sub>수정</div>" + pre(a.revisions) : "") +
-    ((a.unsourced || []).length ? "<div class=sub>출처 검사에 막힘(승인 카드 · 수정 없음)</div>" +
-      pre(a.unsourced.map((e) => ({at: e.at, problems: e.problems, params: e.params}))) : ""));
-  html += section("3. Orchestration 결과", `<div>${esc(o.status)} · 처음 결과 ${esc(o.first_result?.status)} · 확정 ${esc(o.resolved?.status) || "-"}</div>` +
-    pre(o.result) + (o.followups.length ? "<div class=sub>후속 메시지</div>" + pre(o.followups) : ""));
-  html += section("4. 은행 A", b.available && b.data ? pre(b.data) : `<div class="sub">${esc(b.reason)}</div>` + (b.detail ? pre(b.detail) : ""));
-  html += section(`5. 허브 <span class="sub">(${esc(h.source || "-")})</span>`, h.transfers?.length ? pre(h.transfers) : `<div class="sub">${esc(h.reason)}</div>`);
-  $("detail").innerHTML = html;
+  const keys = t.trace_keys || {};
+  const unsourced = a.unsourced || [], replies = a.replies || [], revisions = a.revisions || [], followups = o.followups || [];
+  const transfers = hub.transfers || [];
+  const recorded = [c.said, a.proposed || unsourced.length, o.status, b.available && b.data, transfers.length].filter(Boolean).length;
+
+  const head = h("section", { class: "card row" },
+    h("div", { class: "stack" },
+      h("div", { class: "row" }, h("span", { class: "mono id", text: id }), statusBadge(o.status)),
+      h("span", { class: "t-label-sm muted", text: `thread ${str(c.thread_id)} · ${t.agent_record ? "에이전트 기록 있음" : "에이전트 기록 없음(은행 · 허브 칸만)"}` })),
+    h("span", { class: "t-label-sm muted", text: `추적 단계 ${recorded} / 5 기록됨` }));
+
+  const traceIds = section("추적 ID", h("span", { class: "t-label-sm muted", text: "request_id = tool_call_id = 은행 Idempotency-Key → 허브 transfer_id" }),
+    h("div", { class: "stack" },
+      kv("request_id", keys.request_id, true), kv("tool_call_id", keys.tool_call_id, true),
+      kv("은행 Idempotency-Key", keys.bank_idempotency_key, true), kv("허브 transfer_id", (keys.hub_transfer_ids || []).join(", ") || "-", true)),
+    raw("원문 JSON", keys));
+
+  // 6단계: 그 요청의 차례(사용자 말 → 최종 답)를 먼저, 같은 대화의 나머지 말은 접어 둔다
+  const s1 = section("1. 대화의 말", h("span", { class: "mono muted", text: str(c.said && c.said.at) }),
+    c.said ? h("div", { class: "quote", text: c.said.text }) : h("div", { class: "muted", text: "(기록 없음)" }),
+    h("div", { class: "sub", text: `thread ${str(c.thread_id)}` }),
+    h("div", { class: "sub", text: "이 요청의 차례" }),
+    turn.length ? talk(turn) : h("div", { class: "muted", text: "(기록 없음)" }),
+    others.length ? h("details", {}, h("summary", { text: `같은 대화의 다른 말 ${others.length}개` }), talk(others)) : null);
+
+  const hashBadge = a.approved ? (a.approved.hash_matches ? badge("해시 일치", "success") : badge("해시 다름", "error")) : null;
+  const params = a.params && typeof a.params === "object" && !Array.isArray(a.params) ? a.params : null;
+  const cardState = a.rejected ? badge("거절됨", "error") : a.approved ? badge("승인됨", "success")
+    : a.proposed ? badge("승인 대기", "info") : badge("카드 없음", "neutral");
+  const s2 = section("2. 승인 카드", cardState,
+    h("div", { class: "stack" },
+      kv("action", a.action, true),
+      kv("승인 내용 해시", a.params_hash, true),
+      kv("제안", a.proposed && a.proposed.at, true),
+      kvNode("승인", h("span", { class: "mono", text: str(a.approved && a.approved.at) }), hashBadge ? " " : null, hashBadge),
+      a.rejected ? kv("거절", a.rejected.at, true) : null),
+    params ? h("div", { class: "sub", text: "params" }) : null,
+    params ? h("div", { class: "stack" }, Object.entries(params).map(([k, v]) => kv(k, v, true))) : null,
+    raw("params 원문", a.params),
+    h("div", { class: "sub", text: `답한 말 ${replies.length}개` }),
+    table(replies.map((r) => ({ at: r.at, text: r.text, decision: r.decision, new_params: r.new_params })), ["at", "text", "decision", "new_params"]),
+    revisions.length ? raw(`수정 ${revisions.length}개 원문`, revisions) : null,
+    unsourced.length ? h("div", { class: "sub", text: "출처 검사에 막힘(승인 카드 · 수정 없음)" }) : null,
+    unsourced.length ? h("div", { class: "stack" }, unsourced.flatMap((e) => (e.problems || []).map((p) => h("div", { class: "problem", text: `${str(e.at)} · ${p}` })))) : null,
+    unsourced.length ? raw("막힌 제안 원문", unsourced.map((e) => ({ at: e.at, problems: e.problems, params: e.params }))) : null);
+
+  const s3 = section("3. Orchestration 결과", statusBadge(o.status),
+    h("div", { class: "stack" },
+      kvNode("요청 상태", statusBadge(o.status)),
+      kvNode("처음 결과", statusBadge(o.first_result && o.first_result.status, "-")),
+      kvNode("확정", statusBadge(o.resolved && o.resolved.status, "-"))),
+    raw("결과 원문", o.result, true),
+    followups.length ? h("div", { class: "sub", text: `후속 메시지 ${followups.length}개` }) : null,
+    table(followups.map((f) => ({ at: f.at, text: f.text })), ["at", "text"]),
+    followups.length ? raw("후속 메시지 원문", followups) : null);
+
+  let bankBody;
+  if (b.available && b.data) {
+    const d = b.data;
+    bankBody = [
+      h("div", { class: "stack" }, kv("은행 코드", d.bank_code, true), kv("멱등 키 기록", `${(d.idempotency || []).length}개`),
+        d.suspense_account ? kv("중간 계정 잔액", d.suspense_account.balance) : null),
+      table((d.idempotency || []).map((k) => ({ status_code: k.status_code, request_hash: k.request_hash, created_at: k.created_at })), ["status_code", "request_hash", "created_at"]),
+      (d.transfers || []).length ? h("div", { class: "table-title", text: "같은 은행 이체" }) : null, table(d.transfers),
+      (d.transactions || []).length ? h("div", { class: "table-title", text: "거래 행" }) : null, table(d.transactions),
+      ...(d.interbank_transfers || []).flatMap((x) => [
+        h("div", { class: "table-title" }, h("span", { text: `다른 은행 이체 ${x.transfer_id}` }), statusBadge(x.status_label || x.status)),
+        table([x], ["to_bank", "to_account", "amount", "holder_name", "fail_code", "hub_attempts", "needs_review"]),
+        table(x.status_events, ["at", "from", "to", "reason"]),
+      ]),
+      raw("은행 A 원문 JSON", d),
+    ];
+  } else {
+    bankBody = [h("div", { class: "muted", text: str(b.reason) }), b.detail ? raw("오류 원문", b.detail, true) : null];
+  }
+  const s4 = section("4. 은행 A", b.available && b.data ? badge("기록 있음", "success") : badge(b.available ? "기록 없음" : "볼 수 없음", "neutral"), ...bankBody);
+
+  const s5 = section("5. 허브", badge(`출처 ${str(hub.source)}`, "neutral"),
+    transfers.length
+      ? transfers.flatMap((x) => [
+        h("div", { class: "table-title", text: `transfer_id ${x.transfer_id}` }),
+        table(x.hub_exchanges, ["at", "method", "path", "response_status", "verified", "elapsed_ms", "error"]),
+        (x.errors || []).length ? h("div", { class: "problem", text: x.errors.join(" · ") }) : null,
+      ])
+      : h("div", { class: "muted", text: str(hub.reason) }),
+    transfers.length ? raw("허브 원문 JSON(서명된 요청 · 응답)", transfers) : null);
+
+  $("detail").replaceChildren(head, traceIds, h("div", { class: "grid2" }, s1, s2, s3, s4), s5, raw("전체 응답 원문", t));
 }
 if ($("token").value) loadList();
 </script>
