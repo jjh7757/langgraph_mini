@@ -3,1048 +3,787 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light" />
 <title>브이뱅크 데모</title>
 <style>
+  /* 12-04 Stitch 시안(design/stitch_1204)의 theme 를 CSS 변수로 옮김 — 바깥 CSS · 글꼴 · 아이콘 파일 없음(글꼴은 예전처럼 설치된 Pretendard · 시스템 글꼴) */
   :root {
-    --primary: #17204a;
-    --accent: #4a5cf5;
-    --accent-soft: #eef0ff;
-    --mint: #12b886;
-    --danger: #e5484d;
-    --bg: #eef1f6;
-    --card: #ffffff;
-    --text: #17204a;
-    --text-sub: #737a94;
-    --border: #e7e9f2;
+    /* 색 */
+    --primary: #7b4400;
+    --on-primary: #ffffff;
+    --primary-container: #ffeee1;
+    --on-primary-container: #4b2800;
+    --brand-ochre: #9a5b13;
+    --secondary: #2b5b84;
+    --on-secondary: #ffffff;
+    --secondary-container: #e8f1ff;
+    --on-secondary-container: #154a72;
+    --surface: #f8f9fa;
+    --surface-lowest: #ffffff;
+    --surface-low: #f1f3f5;
+    --surface-container: #e9ecef;
+    --surface-high: #dee2e6;
+    --on-surface: #1a1d21;
+    --on-surface-variant: #495057;
+    --outline: #6c757d;
+    --outline-variant: #dee2e6;
+    --success: #166534;
+    --success-container: #dcfce7;
+    --on-success-container: #14532d;
+    --warning: #92400e;
+    --warning-container: #fef3c7;
+    --on-warning-container: #78350f;
+    --error: #ba1a1a;
+    --on-error: #ffffff;
+    --error-container: #ffdad6;
+    --on-error-container: #93000a;
+    --inverse-surface: #212529;
+    --inverse-on-surface: #f8f9fa;
+    /* 모서리 */
+    --radius-sm: 2px;
+    --radius: 4px;
+    --radius-md: 6px;
+    --radius-lg: 8px;
+    --radius-full: 9999px;
+    /* 간격 */
+    --gutter-xs: 4px;
+    --gutter-sm: 8px;
+    --gutter-md: 12px;
+    --gutter-lg: 16px;
+    --gutter-xl: 24px;
+    --section: 32px;
+    --page-margin: 24px;
+    /* 글꼴 · 글자 크기(굵기 크기/줄높이 글꼴) */
+    --font-sans: "Pretendard", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    --type-display: 700 36px/44px var(--font-sans);
+    --type-display-mobile: 700 28px/36px var(--font-sans);
+    --type-headline-lg: 700 24px/32px var(--font-sans);
+    --type-headline-md: 600 18px/26px var(--font-sans);
+    --type-title-md: 600 15px/22px var(--font-sans);
+    --type-body-lg: 400 15px/24px var(--font-sans);
+    --type-body-md: 400 13px/20px var(--font-sans);
+    --type-label-lg: 600 13px/18px var(--font-sans);
+    --type-label-sm: 500 12px/16px var(--font-sans);
+    --type-mono-md: 500 13px/20px var(--font-mono);
+    --type-mono-sm: 500 12px/16px var(--font-mono);
+    /* 움직임 */
+    --dur-state: 100ms;
+    --ease-state: ease-out;
+    --dur-enter: 200ms;
+    --ease-enter: cubic-bezier(0.2, 0, 0, 1);
+    --dur-exit: 140ms;
+    --ease-exit: cubic-bezier(0.3, 0, 1, 1);
+    /* 배치 */
+    --topbar-h: 56px;
+    --panel-w: clamp(360px, 36vw, 520px);
   }
   * { box-sizing: border-box; }
-  html, body {
-    height: 100%;
-  }
+  html, body { margin: 0; }
   body {
-    font-family: "Pretendard", system-ui, -apple-system, "Segoe UI", sans-serif;
-    background: var(--bg);
-    color: var(--text);
-    margin: 0;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    padding: 24px 0;
+    font: var(--type-body-md); background: var(--surface); color: var(--on-surface);
+    -webkit-font-smoothing: antialiased;
   }
-  #phone {
-    width: 100%;
-    max-width: 420px;
-    height: min(860px, calc(100vh - 48px));
-    background: var(--card);
-    border-radius: 28px;
-    box-shadow: 0 20px 60px rgba(23, 32, 74, 0.18);
-    position: relative;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-  }
-  .view { display: none; flex: 1; flex-direction: column; overflow-y: auto; min-height: 0; padding-bottom: 84px; }
-  .view.active { display: flex; }
+  h1, h2, h3, p { margin: 0; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:disabled { cursor: default; }
+  :focus-visible { outline: 2px solid var(--secondary); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+  .t-display { font: var(--type-display); letter-spacing: -0.5px; }
+  .t-headline-lg { font: var(--type-headline-lg); letter-spacing: -0.3px; }
+  .t-headline-md { font: var(--type-headline-md); letter-spacing: -0.2px; }
+  .t-title-md { font: var(--type-title-md); letter-spacing: -0.1px; }
+  .t-body-lg { font: var(--type-body-lg); }
+  .t-label-lg { font: var(--type-label-lg); }
+  .t-label-sm { font: var(--type-label-sm); letter-spacing: 0.2px; }
+  .t-mono-sm { font: var(--type-mono-sm); }
+  .muted { color: var(--on-surface-variant); }
+  .num { font-variant-numeric: tabular-nums; }
+  .ico { width: 18px; height: 18px; flex-shrink: 0; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-  /* ---------- 공통 헤더 ---------- */
-  .topbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 18px 20px 8px;
+  /* ---------- 위 메뉴 ---------- */
+  #topbar {
+    position: sticky; top: 0; z-index: 30; height: var(--topbar-h);
+    display: flex; align-items: center; justify-content: space-between; gap: var(--gutter-xl);
+    padding: 0 var(--page-margin); background: var(--surface-lowest); border-bottom: 1px solid var(--outline-variant);
   }
-  .brand { font-weight: 800; font-size: 1.05rem; letter-spacing: -0.02em; }
-  .brand .dot { color: var(--accent); }
-  .topbar .icons { display: flex; gap: 14px; color: var(--text-sub); font-size: 1.1rem; }
-  .subheader {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 4px 20px 14px;
+  .topbar-left { display: flex; align-items: center; gap: var(--section); min-width: 0; }
+  .brand { display: flex; align-items: center; gap: 10px; border: 0; background: none; padding: 0; font: var(--type-headline-md); }
+  .brand-mark {
+    width: 28px; height: 28px; border-radius: var(--radius); background: var(--primary); color: var(--on-primary);
+    display: flex; align-items: center; justify-content: center; font: 600 13px/20px var(--font-mono);
   }
-  .subheader button.back {
-    border: none; background: none; font-size: 1.2rem; color: var(--text); cursor: pointer; padding: 4px;
+  #mainnav { display: flex; gap: var(--gutter-xs); }
+  .nav-btn {
+    border: 0; background: none; padding: 6px 12px; border-radius: var(--radius); font: var(--type-label-lg);
+    color: var(--on-surface-variant); transition: background-color var(--dur-state) var(--ease-state), color var(--dur-state) var(--ease-state);
   }
-  .subheader h2 { font-size: 1.05rem; font-weight: 700; margin: 0; }
-
-  /* ---------- 대시보드 ---------- */
-  .greeting { padding: 0 20px 6px; font-size: 1.15rem; font-weight: 700; }
-  .greeting span { color: var(--accent); }
-  .total-card {
-    margin: 8px 20px 18px;
-    padding: 20px;
-    border-radius: 20px;
-    background: linear-gradient(135deg, var(--primary), #2a3a8c);
-    color: white;
-  }
-  .total-card .label { font-size: 0.82rem; opacity: 0.75; }
-  .total-card .amount { font-size: 1.9rem; font-weight: 800; margin-top: 6px; }
-  .quick-actions {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 8px;
-    padding: 0 20px 18px;
-  }
-  .quick-actions button {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6px;
-    border: none;
-    background: none;
-    color: var(--text);
-    font-size: 0.75rem;
-    cursor: pointer;
-  }
-  .quick-actions .icon {
-    width: 46px; height: 46px;
-    border-radius: 14px;
-    background: var(--accent-soft);
-    display: flex; align-items: center; justify-content: center;
-    font-size: 1.2rem;
-  }
-  .section-title {
-    display: flex; justify-content: space-between; align-items: center;
-    padding: 0 20px 8px; font-size: 0.95rem; font-weight: 700;
-  }
-  .section-title a { font-size: 0.78rem; color: var(--text-sub); font-weight: 500; text-decoration: none; }
-
-  .account-card {
-    margin: 0 20px 12px;
-    padding: 16px 18px;
-    border-radius: 16px;
-    border: 1px solid var(--border);
-    background: var(--card);
-    cursor: pointer;
-    transition: box-shadow 0.15s ease;
-  }
-  .account-card:active { box-shadow: 0 0 0 2px var(--accent-soft) inset; }
-  .account-card .nickname { font-size: 0.85rem; color: var(--text-sub); }
-  .account-card .number { font-size: 0.75rem; color: var(--text-sub); margin-top: 2px; }
-  .account-card .balance { font-size: 1.35rem; font-weight: 800; margin-top: 8px; }
-
-  .bill-banner {
-    margin: 0 20px 12px;
-    padding: 14px 16px;
-    border-radius: 14px;
-    background: #fff4ec;
-    color: #b25b17;
-    font-size: 0.85rem;
-    display: flex; justify-content: space-between; align-items: center;
+  .nav-btn:hover { background: var(--surface-low); color: var(--on-surface); }
+  .nav-btn.active { background: var(--primary-container); color: var(--on-primary-container); }
+  .user-chip { display: flex; align-items: center; gap: var(--gutter-sm); padding-left: var(--gutter-md); border-left: 1px solid var(--outline-variant); font: var(--type-label-lg); white-space: nowrap; }
+  .avatar {
+    width: 28px; height: 28px; border-radius: var(--radius); background: var(--secondary-container); color: var(--on-secondary-container);
+    display: flex; align-items: center; justify-content: center; font: var(--type-label-sm);
   }
 
-  /* ---------- 계좌 상세 / 거래내역 ---------- */
-  .detail-balance { padding: 6px 20px 16px; }
-  .detail-balance .amount { font-size: 2rem; font-weight: 800; }
-  .detail-balance .avail { font-size: 0.8rem; color: var(--text-sub); margin-top: 4px; }
-  .detail-actions {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
-    padding: 0 20px 18px;
+  /* ---------- 업무 영역 ---------- */
+  #work { padding: var(--page-margin) var(--page-margin) 104px; }
+  .view { display: flex; flex-direction: column; gap: var(--gutter-xl); max-width: 1120px; }
+  .card { background: var(--surface-lowest); border: 1px solid var(--outline-variant); border-radius: var(--radius); padding: var(--gutter-lg); }
+  .section { display: flex; flex-direction: column; gap: var(--gutter-md); }
+  .section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--gutter-md); flex-wrap: wrap; }
+  .page-head p { margin-top: var(--gutter-xs); color: var(--on-surface-variant); }
+  .empty { color: var(--on-surface-variant); padding: var(--gutter-lg) 0; }
+
+  /* 버튼 */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: var(--gutter-sm);
+    padding: 8px 12px; border-radius: var(--radius); border: 1px solid transparent; font: var(--type-label-lg); white-space: nowrap;
+    transition: background-color var(--dur-state) var(--ease-state), color var(--dur-state) var(--ease-state), border-color var(--dur-state) var(--ease-state);
   }
-  .detail-actions button {
-    padding: 12px 0; border-radius: 12px; border: none;
-    background: var(--accent-soft); color: var(--accent);
-    font-weight: 700; font-size: 0.9rem; cursor: pointer;
+  .btn .ico { width: 18px; height: 18px; }
+  .btn-primary { background: var(--primary); color: var(--on-primary); }
+  .btn-primary:hover:not(:disabled) { background: var(--brand-ochre); }
+  .btn-primary:disabled { background: var(--surface-high); color: var(--on-surface-variant); }
+  .btn-outline { background: var(--surface-lowest); border-color: var(--outline-variant); color: var(--on-surface); }
+  .btn-outline:hover:not(:disabled) { background: var(--surface-low); }
+  .btn-tonal { background: var(--secondary-container); color: var(--on-secondary-container); }
+  .btn-tonal:hover:not(:disabled) { border-color: var(--secondary); }
+  .btn-danger { background: var(--error-container); color: var(--on-error-container); }
+  .btn-danger:hover:not(:disabled) { background: var(--error); color: var(--on-error); }
+  .btn-text { background: none; color: var(--secondary); }
+  .btn-text:hover:not(:disabled) { background: var(--secondary-container); }
+  .btn-sm { padding: 6px 10px; font: var(--type-label-sm); }
+  .btn:disabled:not(.btn-primary) { opacity: 0.45; }
+  .icon-btn {
+    width: 24px; height: 24px; padding: 0; border: 0; background: none; border-radius: var(--radius);
+    display: inline-flex; align-items: center; justify-content: center; color: var(--on-surface-variant);
   }
-  .tx-list { padding: 0 20px; }
-  .tx-month { font-size: 0.78rem; color: var(--text-sub); padding: 10px 0 6px; }
-  .tx-row {
-    display: flex; justify-content: space-between; align-items: flex-start;
-    padding: 10px 0; border-bottom: 1px solid var(--border);
+  .icon-btn:hover { background: var(--surface-low); color: var(--on-surface); }
+  .icon-btn .ico { width: 15px; height: 15px; }
+
+  /* 배지 — 상태는 늘 글자로도(색만으로 나타내지 않음) */
+  .badge {
+    display: inline-flex; align-items: center; gap: var(--gutter-xs); padding: 2px 8px; border-radius: var(--radius);
+    font: var(--type-label-sm); letter-spacing: 0.2px; white-space: nowrap;
   }
-  .tx-row .meta { font-size: 0.72rem; color: var(--text-sub); }
-  .tx-row .desc { font-size: 0.92rem; font-weight: 600; margin-top: 2px; }
-  .tx-row .right { text-align: right; }
-  .tx-row .delta { font-size: 0.95rem; font-weight: 700; }
-  .tx-row .delta.plus { color: var(--mint); }
-  .tx-row .delta.minus { color: var(--text); }
-  .tx-row .after { font-size: 0.72rem; color: var(--text-sub); margin-top: 2px; }
+  .badge-success { background: var(--success-container); color: var(--on-success-container); }
+  .badge-warning { background: var(--warning-container); color: var(--on-warning-container); }
+  .badge-error { background: var(--error-container); color: var(--on-error-container); }
+  .badge-info { background: var(--secondary-container); color: var(--on-secondary-container); }
+  .badge-neutral { background: var(--surface-low); color: var(--on-surface-variant); }
+
+  /* 입력 */
+  .input {
+    padding: 8px 10px; border: 1px solid var(--outline-variant); border-radius: var(--radius);
+    background: var(--surface-lowest); font: var(--type-body-md); color: var(--on-surface); min-width: 0;
+  }
+  .input:focus { outline: none; border-color: var(--secondary); box-shadow: 0 0 0 1px var(--secondary); }
+  .check { width: 16px; height: 16px; margin: 0; accent-color: var(--secondary); cursor: pointer; }
+
+  /* ---------- 계좌(홈) ---------- */
+  .summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--gutter-lg); }
+  .summary-actions { display: flex; flex-wrap: wrap; gap: var(--gutter-sm); }
+  .account-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--gutter-lg); }
+  .acc-card { display: flex; flex-direction: column; gap: var(--gutter-md); cursor: pointer; transition: border-color var(--dur-state) var(--ease-state); }
+  .acc-card:hover { border-color: var(--outline); }
+  .acc-card.selected { border-color: var(--secondary); box-shadow: inset 0 0 0 1px var(--secondary); }
+  .acc-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--gutter-sm); }
+  .acc-name { display: flex; align-items: center; gap: var(--gutter-xs); }
+  .acc-foot { display: flex; align-items: baseline; justify-content: space-between; gap: var(--gutter-sm); padding-top: var(--gutter-sm); border-top: 1px solid var(--outline-variant); }
+  .acc-actions { display: flex; gap: var(--gutter-sm); }
+  .seg { display: inline-flex; padding: 2px; border: 1px solid var(--outline-variant); border-radius: var(--radius); background: var(--surface-lowest); }
+  .seg button { border: 0; background: none; padding: 4px 10px; border-radius: var(--radius-sm); font: var(--type-label-sm); color: var(--on-surface-variant); }
+  .seg button:hover { color: var(--on-surface); }
+  .seg button.active { background: var(--secondary); color: var(--on-secondary); }
+  .tx-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gutter-sm); }
+
+  /* 표 */
+  .table-wrap { background: var(--surface-lowest); border: 1px solid var(--outline-variant); border-radius: var(--radius); overflow-x: auto; }
+  table.table { width: 100%; border-collapse: collapse; }
+  .table th {
+    padding: 10px 16px; background: var(--surface-low); border-bottom: 1px solid var(--outline-variant);
+    text-align: left; font: var(--type-label-sm); color: var(--on-surface-variant); white-space: nowrap;
+  }
+  .table td { padding: 10px 16px; border-bottom: 1px solid var(--outline-variant); vertical-align: middle; }
+  .table tbody tr:last-child td { border-bottom: 0; }
+  .table tbody tr:hover { background: var(--surface-low); }
+  .table .r { text-align: right; }
+  .table .amt { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .table .amt-in { color: var(--success); }
+  .table .nowrap { white-space: nowrap; }
+  .table td.table-empty { text-align: center; padding: 40px 16px; color: var(--on-surface-variant); }
+  .table .m-after { display: none; }
+  .table .chk { width: 40px; }
+
+  /* 카드 · 청구서 띠 */
+  .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--gutter-lg); }
+  .mini { display: flex; flex-direction: column; gap: var(--gutter-md); }
+  .mini-head { display: flex; align-items: center; justify-content: space-between; gap: var(--gutter-sm); }
+  .mini-title { display: flex; align-items: center; gap: var(--gutter-sm); }
+  .mini-title .ico { color: var(--secondary); }
+  .mini-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .mini-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--gutter-sm); }
+  .mini-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--gutter-sm); padding-top: var(--gutter-sm); border-top: 1px solid var(--outline-variant); }
 
   /* ---------- 이체 ---------- */
-  .transfer-step { padding: 4px 20px; flex: 1; display: flex; flex-direction: column; }
-  .field-label { font-size: 0.95rem; font-weight: 700; margin: 12px 0 10px; }
-  .recipient-list { display: flex; flex-direction: column; gap: 8px; }
-  .recipient-item {
-    display: flex; justify-content: space-between; align-items: center;
-    padding: 14px 16px; border: 1px solid var(--border); border-radius: 14px; cursor: pointer;
+  .tabs { display: flex; gap: var(--gutter-xs); padding: var(--gutter-xs); background: var(--surface-low); border: 1px solid var(--outline-variant); border-radius: var(--radius); overflow-x: auto; }
+  .tab { border: 1px solid transparent; background: none; padding: 6px 12px; border-radius: var(--radius); font: var(--type-label-lg); color: var(--on-surface-variant); white-space: nowrap; }
+  .tab:hover { background: var(--surface-lowest); color: var(--on-surface); }
+  .tab[aria-selected="true"] { background: var(--secondary); color: var(--on-secondary); }
+  .form { display: flex; flex-direction: column; gap: 20px; padding: 20px; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field > label { font: var(--type-label-lg); }
+  .field .input { width: 100%; padding: 10px 12px; }
+  .hint { font: var(--type-label-sm); color: var(--on-surface-variant); min-height: 16px; }
+  .hint.err { color: var(--error); }
+  .hint.ok {
+    display: flex; align-items: center; gap: var(--gutter-sm); padding: 10px 12px; border-radius: var(--radius);
+    background: var(--success-container); color: var(--on-success-container); border: 1px solid var(--outline-variant); font: var(--type-label-lg);
   }
-  .recipient-item .name { font-weight: 700; font-size: 0.92rem; }
-  .recipient-item .acc { font-size: 0.76rem; color: var(--text-sub); margin-top: 2px; }
-  #recipient-mode-link { font-size: 0.8rem; color: var(--accent); font-weight: 600; text-decoration: none; }
-  .number-input-row {
-    display: flex; align-items: center; gap: 8px;
-    padding: 10px 2px; border-bottom: 2px solid var(--accent); margin-top: 8px;
+  .chips { display: flex; flex-wrap: wrap; gap: var(--gutter-sm); }
+  .chip {
+    display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 12px;
+    border: 1px solid var(--outline-variant); border-radius: var(--radius); background: var(--surface-lowest); text-align: left;
   }
-  .number-input-row input {
-    flex: 1; border: none; outline: none; font-size: 1.3rem; font-weight: 700; background: none; color: var(--text);
-  }
-  .number-input-row input::placeholder { color: var(--text-sub); font-weight: 400; font-size: 1rem; }
-  .clear-btn {
-    width: 26px; height: 26px; border-radius: 50%; border: none; background: var(--border);
-    color: var(--text-sub); font-size: 0.7rem; cursor: pointer; flex-shrink: 0;
-  }
-  .hint { font-size: 0.78rem; color: var(--text-sub); margin-top: 10px; }
-  .amount-display {
-    text-align: center; padding: 40px 0 20px;
-  }
-  .amount-display .to { font-size: 0.95rem; color: var(--text-sub); }
-  .amount-display .num { font-size: 2.4rem; font-weight: 800; margin-top: 10px; }
-  .amount-display .avail { font-size: 0.78rem; color: var(--text-sub); margin-top: 8px; }
-  .quick-amounts { display: flex; gap: 8px; padding: 0 0 10px; }
-  .quick-amounts button {
-    flex: 1; padding: 10px 0; border-radius: 10px; border: 1px solid var(--border);
-    background: var(--card); font-size: 0.82rem; cursor: pointer;
-  }
-  .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: auto; padding-bottom: 8px; }
-  .keypad button {
-    padding: 16px 0; border-radius: 12px; border: none; background: #f4f5fa;
-    font-size: 1.15rem; font-weight: 600; cursor: pointer;
-  }
-  .primary-btn {
-    display: block; width: calc(100% - 40px); margin: 10px 20px 0;
-    padding: 15px 0; border: none; border-radius: 14px;
-    background: var(--accent); color: white; font-size: 1rem; font-weight: 700; cursor: pointer;
-  }
-  .primary-btn:disabled { background: #c9cdea; cursor: default; }
-  .ghost-btn {
-    display: block; width: calc(100% - 40px); margin: 10px 20px 0;
-    padding: 14px 0; border: 1px solid var(--border); border-radius: 14px;
-    background: var(--card); color: var(--text); font-size: 0.95rem; font-weight: 600; cursor: pointer;
-  }
-  .confirm-row {
-    display: flex; justify-content: space-between; padding: 12px 0;
-    border-bottom: 1px solid var(--border); font-size: 0.88rem;
-  }
-  .confirm-row .k { color: var(--text-sub); }
-  .confirm-row .v { font-weight: 700; }
+  .chip:hover { border-color: var(--secondary); }
+  .chip[aria-pressed="true"] { border-color: var(--secondary); background: var(--secondary-container); }
+  .amount-row { display: flex; align-items: center; gap: var(--gutter-sm); }
+  .amount-row .input { font: var(--type-headline-md); text-align: right; }
+  .quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: var(--gutter-xs); }
+  .preview { display: flex; flex-direction: column; gap: var(--gutter-sm); padding: var(--gutter-lg); background: var(--surface-low); border: 1px solid var(--outline-variant); border-radius: var(--radius); }
+  .kv { display: flex; align-items: baseline; justify-content: space-between; gap: var(--gutter-md); }
+  .kv .k { font: var(--type-label-sm); color: var(--on-surface-variant); flex-shrink: 0; }
+  .kv .v { font-weight: 600; text-align: right; word-break: break-all; }
+  .kv .v.big { font: var(--type-headline-lg); color: var(--primary); font-variant-numeric: tabular-nums; }
+  .form-foot { display: flex; justify-content: flex-end; gap: var(--gutter-sm); padding-top: var(--gutter-lg); border-top: 1px solid var(--outline-variant); }
+  .handoff { display: flex; flex-direction: column; gap: var(--gutter-md); padding: 20px; }
+  .handoff ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: var(--gutter-xs); }
+  .example { padding: var(--gutter-md); background: var(--surface-low); border: 1px solid var(--outline-variant); border-radius: var(--radius); }
+  .done { display: flex; flex-direction: column; align-items: center; gap: var(--gutter-md); padding: 40px 20px; text-align: center; }
+  .done-check { width: 56px; height: 56px; border-radius: var(--radius-full); background: var(--success-container); color: var(--success); display: flex; align-items: center; justify-content: center; }
+  .done-check .ico { width: 28px; height: 28px; }
+  .done-actions { display: flex; gap: var(--gutter-sm); margin-top: var(--gutter-sm); }
 
-  .success-wrap { text-align: center; padding: 60px 30px 20px; }
-  .success-check {
-    width: 64px; height: 64px; border-radius: 50%; background: var(--mint);
-    color: white; font-size: 1.8rem; display: flex; align-items: center; justify-content: center;
-    margin: 0 auto 18px;
-  }
-  .success-wrap .headline { font-size: 1.15rem; font-weight: 700; line-height: 1.5; }
-  .success-wrap .sub { font-size: 0.85rem; color: var(--text-sub); margin-top: 10px; }
+  /* ---------- 카드 · 청구서 ---------- */
+  .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--gutter-lg); }
+  .card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gutter-sm); padding-top: var(--gutter-sm); border-top: 1px solid var(--outline-variant); }
+  .card-actions .push { margin-left: auto; }
+  .bill-summary { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--gutter-lg); }
+  .bill-pay { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--gutter-sm); }
+  .bill-pay .field { min-width: 240px; }
 
-  /* ---------- 카드관리 ---------- */
-  .card-visual {
-    margin: 6px 20px 16px;
-    padding: 22px 20px;
-    border-radius: 20px;
-    background: linear-gradient(135deg, #2a3a8c, var(--accent));
-    color: white;
-    position: relative;
-    overflow: hidden;
+  /* ---------- 알림 ---------- */
+  #notice {
+    display: flex; align-items: flex-start; gap: var(--gutter-md); margin-bottom: var(--gutter-xl); max-width: 1120px;
+    padding: var(--gutter-md) var(--gutter-lg); border: 1px solid var(--outline-variant); border-radius: var(--radius);
+    background: var(--warning-container); color: var(--on-warning-container);
   }
-  .card-visual .kind { font-size: 0.78rem; opacity: 0.8; }
-  .card-visual .name { font-size: 1.1rem; font-weight: 800; margin-top: 4px; }
-  .card-visual .number { font-size: 0.95rem; letter-spacing: 0.08em; margin-top: 18px; opacity: 0.9; }
-  .card-visual .linked { font-size: 0.75rem; opacity: 0.75; margin-top: 10px; }
-  .card-status-badge {
-    position: absolute; top: 20px; right: 20px;
-    font-size: 0.72rem; font-weight: 700; padding: 4px 10px; border-radius: 20px;
-    background: rgba(255,255,255,0.18);
-  }
-  .card-status-badge.locked { background: rgba(229,72,77,0.85); }
-  .card-actions {
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
-    padding: 0 20px 20px;
-  }
-  .card-actions button {
-    padding: 12px 0; border-radius: 12px; border: 1px solid var(--border);
-    background: var(--card); color: var(--text); font-size: 0.82rem; font-weight: 600; cursor: pointer;
-  }
-  .card-actions button.danger { color: var(--danger); border-color: #f6c9ca; }
-  .card-actions button:disabled { opacity: 0.45; cursor: default; }
-
-  /* ---------- 청구서 ---------- */
-  .bill-summary {
-    margin: 6px 20px 16px; padding: 18px 20px; border-radius: 18px;
-    background: var(--accent-soft); color: var(--primary);
-  }
-  .bill-summary .label { font-size: 0.82rem; color: var(--text-sub); }
-  .bill-summary .amount { font-size: 1.6rem; font-weight: 800; margin-top: 4px; }
-  .bill-summary button {
-    margin-top: 12px; width: 100%; padding: 11px 0; border: none; border-radius: 10px;
-    background: var(--accent); color: white; font-weight: 700; font-size: 0.88rem; cursor: pointer;
-  }
-  .bill-summary button:disabled { background: #c9cdea; cursor: default; }
-  .bill-row {
-    margin: 0 20px 10px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 14px;
-    display: flex; justify-content: space-between; align-items: center;
-  }
-  .bill-row .name { font-weight: 700; font-size: 0.92rem; }
-  .bill-row .due { font-size: 0.76rem; color: var(--text-sub); margin-top: 3px; }
-  .bill-row .amount { font-weight: 700; font-size: 0.95rem; margin-top: 6px; }
-  .bill-row .pay-btn {
-    padding: 9px 14px; border: none; border-radius: 10px; background: var(--accent);
-    color: white; font-size: 0.8rem; font-weight: 700; cursor: pointer;
-  }
-  .bill-row.paid { opacity: 0.55; }
-  .bill-row .paid-tag { font-size: 0.78rem; color: var(--mint); font-weight: 700; }
-
-  /* ---------- 토스트 ---------- */
+  #notice .grow { flex: 1; display: flex; flex-direction: column; gap: var(--gutter-xs); }
+  #notice .row { display: flex; flex-wrap: wrap; gap: var(--gutter-sm); margin-top: var(--gutter-xs); }
   #toast {
-    position: absolute; left: 20px; right: 20px; top: 16px;
-    background: var(--primary); color: white; padding: 12px 16px; border-radius: 12px;
-    font-size: 0.85rem; text-align: center; z-index: 40;
-    opacity: 0; transform: translateY(-8px); transition: opacity 0.2s ease, transform 0.2s ease;
-    pointer-events: none;
+    position: fixed; left: 50%; top: calc(var(--topbar-h) + 12px); z-index: 80; max-width: min(440px, calc(100vw - 32px));
+    padding: 10px 16px; border-radius: var(--radius-md); background: var(--inverse-surface); color: var(--inverse-on-surface);
+    text-align: center; opacity: 0; pointer-events: none; transform: translate(-50%, -8px);
+    transition: opacity var(--dur-exit) var(--ease-exit), transform var(--dur-exit) var(--ease-exit);
   }
-  #toast.show { opacity: 1; transform: translateY(0); }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); transition-duration: var(--dur-enter); transition-timing-function: var(--ease-enter); }
 
-  /* ---------- 하단 네비게이션 ---------- */
-  #bottom-nav {
-    position: absolute; left: 0; right: 0; bottom: 0;
-    display: flex; background: var(--card); border-top: 1px solid var(--border);
-    padding: 8px 4px 12px;
+  /* 이체 확인 창 */
+  .modal { position: fixed; inset: 0; z-index: 70; display: none; align-items: center; justify-content: center; padding: var(--gutter-lg); background: rgba(33, 37, 41, 0.45); }
+  .modal.open { display: flex; }
+  .modal-box {
+    width: 420px; max-width: 100%; display: flex; flex-direction: column; gap: var(--gutter-md); padding: var(--gutter-xl);
+    background: var(--surface-lowest); border: 1px solid var(--outline-variant); border-radius: var(--radius-lg); box-shadow: 0 16px 48px rgba(26, 29, 33, 0.22);
   }
-  #bottom-nav button {
-    flex: 1; border: none; background: none; cursor: pointer;
-    display: flex; flex-direction: column; align-items: center; gap: 3px;
-    font-size: 0.7rem; color: var(--text-sub);
-  }
-  #bottom-nav button .icon { font-size: 1.25rem; }
-  #bottom-nav button.active { color: var(--accent); font-weight: 700; }
+  .modal-box h3 { text-align: center; }
+  .modal-amount { text-align: center; color: var(--primary); }
+  .modal-btns { display: flex; gap: var(--gutter-sm); margin-top: var(--gutter-sm); }
+  .modal-btns .btn { flex: 1; padding: 10px 12px; }
 
-  /* ---------- 챗봇 ---------- */
-  #chat-fab {
-    position: absolute; right: 18px; bottom: 92px;
-    width: 54px; height: 54px; border-radius: 50%;
-    background: var(--accent); color: white; border: none;
-    font-size: 1.4rem; cursor: pointer;
-    box-shadow: 0 10px 24px rgba(74, 92, 245, 0.45);
-    z-index: 20;
+  /* ---------- AI 상담 패널 ---------- */
+  #chat-panel { display: none; flex-direction: column; background: var(--surface-low); min-height: 0; }
+  #chat-panel.open { display: flex; position: fixed; inset: 0; z-index: 50; }
+  .chat-head {
+    display: flex; align-items: center; justify-content: space-between; gap: var(--gutter-md);
+    padding: 14px 20px; background: var(--surface-lowest); border-bottom: 1px solid var(--outline-variant);
   }
-  #chat-panel {
-    position: absolute; inset: 0; background: var(--card);
-    display: none; flex-direction: column; z-index: 30;
-  }
-  #chat-panel.open { display: flex; }
-  .chat-header {
-    background: var(--primary); color: white;
-    padding: 16px 18px; display: flex; justify-content: space-between; align-items: center;
-  }
-  .chat-header .title { font-weight: 700; font-size: 0.95rem; }
-  .chat-header button {
-    border: none; background: rgba(255,255,255,0.15); color: white;
-    border-radius: 20px; padding: 6px 12px; font-size: 0.78rem; cursor: pointer;
-  }
-  #log { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; background: #f7f8fc; }
-  .msg { max-width: 78%; padding: 10px 14px; border-radius: 14px; font-size: 0.9rem; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
-  .msg.user { align-self: flex-end; background: var(--accent); color: white; border-bottom-right-radius: 4px; }
-  .msg.bot { align-self: flex-start; background: white; border: 1px solid var(--border); border-bottom-left-radius: 4px; }
-  .confirm-card {
-    align-self: flex-start; max-width: 82%;
-    background: white; border: 1px solid var(--border); border-radius: 14px;
-    padding: 14px; font-size: 0.88rem;
-  }
-  .confirm-card .q { margin-bottom: 10px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+  .chat-id { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .chat-logo { width: 28px; height: 28px; border-radius: var(--radius); background: var(--secondary); color: var(--on-secondary); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .chat-head-right { display: flex; align-items: center; gap: var(--gutter-sm); }
+  #log { flex: 1; min-height: 0; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: var(--gutter-lg); }
+  .msg { max-width: 85%; padding: 10px 14px; border-radius: var(--radius); white-space: pre-wrap; word-break: break-word; }
+  .msg.user { align-self: flex-end; background: var(--secondary); color: var(--on-secondary); }
+  .msg.bot { align-self: flex-start; max-width: 92%; background: var(--surface-lowest); border: 1px solid var(--outline-variant); }
+  .msg.typing { color: var(--on-surface-variant); }
   /* 6단계: 답의 마크다운(굵게 · 코드 · 목록 2단계 · 줄바꿈)을 그린다 — HTML 은 먼저 이스케이프(renderMarkdown) */
   .msg.bot.md { white-space: normal; }
-  .msg.bot.md ul, .msg.bot.md ol { margin: 4px 0; padding-left: 20px; }
-  .msg.bot.md li > ul, .msg.bot.md li > ol { margin: 2px 0; }
-  .msg.bot.md p { margin: 0 0 6px; }
-  .msg.bot.md p:last-child { margin-bottom: 0; }
-  .msg.bot.md code {
-    font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size: 0.85em;
-    background: #eef0f6; padding: 1px 5px; border-radius: 4px;
-  }
-  .confirm-card .opt {
-    width: 100%; text-align: left; padding: 11px 14px; margin-top: 6px;
-    border: 1px solid var(--border); border-radius: 10px; background: white;
-    font-size: 0.86rem; cursor: pointer;
-  }
-  .confirm-card .opt:hover { border-color: var(--accent); color: var(--accent); }
-  .chat-input-bar {
-    display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); background: white;
-  }
-  .chat-input-bar input {
-    flex: 1; padding: 11px 14px; border-radius: 20px; border: 1px solid var(--border);
-    font-size: 0.9rem; outline: none;
-  }
-  .chat-input-bar button {
-    padding: 0 18px; border-radius: 20px; border: none; background: var(--accent);
-    color: white; font-weight: 700; cursor: pointer;
-  }
-  .chat-input-bar button:disabled { opacity: 0.5; }
+  .md ul, .md ol { margin: 4px 0; padding-left: 20px; }
+  .md li > ul, .md li > ol { margin: 2px 0; }
+  .md p { margin: 0 0 6px; }
+  .md p:last-child { margin-bottom: 0; }
+  .md code { font-family: var(--font-mono); font-size: 0.92em; background: var(--surface-low); padding: 1px 5px; border-radius: var(--radius); }
+  .approval { display: flex; flex-direction: column; gap: var(--gutter-md); padding: var(--gutter-lg); background: var(--surface-lowest); border: 1px solid var(--secondary); border-radius: var(--radius); }
+  .approval-head { display: flex; align-items: center; justify-content: space-between; gap: var(--gutter-sm); padding-bottom: var(--gutter-sm); border-bottom: 1px solid var(--outline-variant); }
+  .approval-title { display: flex; align-items: center; gap: var(--gutter-sm); }
+  .approval-title .ico { color: var(--secondary); }
+  .approval .q { font: var(--type-body-lg); white-space: pre-wrap; word-break: break-word; }
+  .approval-actions { display: flex; flex-wrap: wrap; gap: var(--gutter-sm); padding-top: var(--gutter-sm); border-top: 1px solid var(--outline-variant); }
+  .approval-actions .grow { flex: 1; }
+  .result-box { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--gutter-md); padding: var(--gutter-md) 14px; background: var(--surface-lowest); border: 1px solid var(--outline-variant); border-radius: var(--radius); }
+  .result-box p { word-break: break-word; }
+  .followup { display: flex; flex-direction: column; gap: var(--gutter-xs); padding: var(--gutter-md); border: 1px solid var(--outline-variant); border-radius: var(--radius); background: var(--success-container); color: var(--on-success-container); }
+  .followup.fail { background: var(--error-container); color: var(--on-error-container); }
+  .followup-head { display: flex; align-items: center; gap: var(--gutter-sm); }
+  .chat-foot { display: flex; flex-direction: column; gap: 10px; padding: var(--gutter-lg); background: var(--surface-lowest); border-top: 1px solid var(--outline-variant); }
+  .suggest { display: flex; flex-wrap: wrap; gap: 6px; }
+  .suggest button { padding: 4px 10px; border: 1px solid var(--outline-variant); border-radius: var(--radius); background: var(--surface-low); font: var(--type-label-sm); color: var(--on-surface-variant); }
+  .suggest button:hover { color: var(--on-surface); border-color: var(--outline); }
+  #form { display: flex; gap: var(--gutter-sm); }
+  #input { flex: 1; padding: 9px 12px; transition: box-shadow var(--dur-enter) var(--ease-enter); }
+  #form.flash #input { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-container); }
+  #send { padding: 8px 14px; }
 
-  .tx-empty { padding: 60px 0; text-align: center; color: var(--text-sub); font-size: 0.9rem; }
-
-  /* ---------- PC 이체 확인 모달 (모바일에서는 열리지 않음) ---------- */
-  .modal {
-    display: none; position: fixed; inset: 0; z-index: 50;
-    background: rgba(23, 32, 74, 0.45); align-items: center; justify-content: center;
+  /* ---------- 좁은 화면(모바일): 업무 화면 + 떠 있는 상담 버튼 → 전체 화면 패널, 아래 탭 ---------- */
+  #chat-fab {
+    position: fixed; right: 16px; bottom: 76px; z-index: 40; width: 52px; height: 52px; border: 0; border-radius: var(--radius-full);
+    background: var(--primary); color: var(--on-primary); display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 16px rgba(26, 29, 33, 0.25);
   }
-  .modal.open { display: flex; }
-  .modal-box { width: 420px; max-width: calc(100vw - 32px); background: var(--card); border-radius: 18px; padding: 28px 28px 24px; box-shadow: 0 24px 64px rgba(23, 32, 74, 0.3); }
-  .modal-box h3 { margin: 0; font-size: 1.05rem; text-align: center; }
-  .modal-amount { text-align: center; font-size: 2rem; font-weight: 800; margin: 18px 0 10px; }
-  .modal-btns { display: flex; gap: 10px; margin-top: 22px; }
-  .modal-btns .primary-btn, .modal-btns .ghost-btn { width: auto; flex: 1; margin: 0; }
+  #chat-fab .ico { width: 24px; height: 24px; }
+  #chat-fab .fab-dot { position: absolute; top: 4px; right: 4px; width: 12px; height: 12px; border-radius: var(--radius-full); background: var(--brand-ochre); border: 2px solid var(--surface-lowest); }
+  #bottom-nav {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 35; display: flex;
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); background: var(--surface-lowest); border-top: 1px solid var(--outline-variant);
+  }
+  #bottom-nav button { flex: 1; border: 0; background: none; padding: 4px 0; display: flex; flex-direction: column; align-items: center; gap: 2px; font: var(--type-label-sm); color: var(--on-surface-variant); }
+  #bottom-nav button .ico { width: 22px; height: 22px; }
+  #bottom-nav button.active { color: var(--primary); font-weight: 700; }
+  body.chat-open { overflow: hidden; }
+  @media (max-width: 1023px) {
+    #mainnav, .user-chip .user-name { display: none; }
+    #work { padding: var(--gutter-lg) var(--gutter-lg) 152px; }
+    .summary .amount { font: var(--type-display-mobile); letter-spacing: -0.4px; }
+    .table th, .table td { padding: 10px 12px; }
+    .table .col-type, .table .col-after { display: none; }
+    .table .m-after { display: block; font: var(--type-label-sm); color: var(--on-surface-variant); font-weight: 400; margin-top: 2px; }
+    .form, .handoff { padding: var(--gutter-lg); }
+    .bill-pay .field { min-width: 0; flex: 1 1 100%; }
+    #toast { top: auto; bottom: 140px; }
+  }
 
-  /* ---------- PC 레이아웃 (>=1024px): 상단 GNB + 좌측 LNB + 콘텐츠 + 플로팅 챗봇 ---------- */
-  /* 모바일에서는 PC 전용 요소를 숨기고, <main>은 레이아웃에 관여하지 않게(display: contents) 한다. */
-  #gnb, #lnb, #page-head, .d-only, .acc-actions { display: none; }
-  #main { display: contents; }
+  /* ---------- 넓은 화면(PC): 위 메뉴 + 왼쪽 업무 영역 + 오른쪽에 붙은 AI 상담 패널(늘 보임) ---------- */
   @media (min-width: 1024px) {
-    body { display: block; padding: 0; }
-    #phone {
-      max-width: none; width: 100%; margin: 0;
-      height: 100vh; height: 100dvh;
-      border-radius: 0; box-shadow: none;
-      display: grid;
-      grid-template-columns: 230px minmax(0, 1fr);
-      grid-template-rows: auto minmax(0, 1fr);
-    }
-    #bottom-nav { display: none; }   /* 모바일 하단 탭 → GNB/LNB로 대체 */
-
-    /* 상단: 유틸 바 + 메인 메뉴(GNB) */
-    #gnb { display: block; grid-column: 1 / -1; grid-row: 1; background: var(--card); }
-    .gnb-util { display: flex; justify-content: space-between; align-items: center; padding: 14px 28px 12px; }
-    .gnb-util .brand { font-size: 1.4rem; cursor: pointer; }
-    .gnb-util .util-links { display: flex; gap: 16px; font-size: 0.8rem; color: var(--text-sub); }
-    .gnb-util .util-links b { color: var(--text); font-weight: 700; }
-    .gnb-menu { display: flex; background: var(--primary); padding: 0 12px; }
-    .gnb-menu button {
-      flex: 1; max-width: 200px; padding: 15px 0; border: none; background: none;
-      color: rgba(255, 255, 255, 0.72); font-size: 1rem; font-weight: 700; cursor: pointer;
-      border-bottom: 3px solid transparent;
-    }
-    .gnb-menu button:hover { color: white; }
-    .gnb-menu button.active { color: white; border-bottom-color: var(--accent); background: rgba(255, 255, 255, 0.08); }
-
-    /* 좌측 LNB */
-    #lnb {
-      display: flex; flex-direction: column; grid-column: 1; grid-row: 2;
-      padding: 28px 18px; border-right: 1px solid var(--border); overflow-y: auto; gap: 24px;
-    }
-    #lnb .lnb-title { font-size: 1.35rem; font-weight: 800; padding-bottom: 14px; border-bottom: 2px solid var(--primary); }
-    #lnb-list { display: flex; flex-direction: column; margin-top: -12px; }
-    #lnb-list button {
-      text-align: left; border: none; background: none; cursor: pointer;
-      padding: 12px 6px; font-size: 0.92rem; color: var(--text); border-bottom: 1px solid var(--border);
-    }
-    #lnb-list button:hover { color: var(--accent); }
-    #lnb-list button.active { color: var(--accent); font-weight: 800; background: var(--accent-soft); padding-left: 12px; }
-    .lnb-chat {
-      margin-top: auto; padding: 14px; border: 1px solid var(--border); border-radius: 12px;
-      background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 0.85rem;
-      cursor: pointer; text-align: left;
-    }
-
-    /* 가운데 콘텐츠 */
-    #main { display: flex; flex-direction: column; grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; }
-    #page-head {
-      display: flex; justify-content: space-between; align-items: baseline;
-      padding: 26px 32px 14px;
-    }
-    #page-head h1 { margin: 0; font-size: 1.5rem; font-weight: 800; }
-    #page-head .crumbs { font-size: 0.78rem; color: var(--text-sub); }
-    .view { padding: 0 32px 100px; }   /* 아래 여백: 우측 하단 챗 버튼이 마지막 행을 가리지 않게 */
-    .tx-row .desc, .bill-row .name { word-break: keep-all; }
-    .subheader, .topbar { display: none; }     /* 제목/뒤로가기는 page-head, GNB로 대체 */
-    .transfer-step { max-width: 480px; margin: 0 auto; width: 100%; }  /* 4단계에서 한 페이지 폼으로 교체 예정 */
-
-    .m-only { display: none; }
-    .d-only { display: block; }
-
-    /* ----- 전체계좌조회 ----- */
-    .acc-summary {
-      display: flex !important; justify-content: space-between; align-items: flex-end;
-      padding: 8px 4px 22px; border-bottom: 1px solid var(--border); margin-bottom: 22px;
-    }
-    .acc-hello .hi { font-size: 1.35rem; font-weight: 800; }
-    .acc-hello .hi span { color: var(--accent); }
-    .acc-hello .sub { font-size: 0.85rem; color: var(--text-sub); margin-top: 6px; }
-    .acc-total { text-align: right; }
-    .acc-total .label { font-size: 0.8rem; color: var(--text-sub); }
-    .acc-total .amount { font-size: 2rem; font-weight: 800; margin-top: 4px; }
-    .acc-listbar {
-      display: flex !important; justify-content: space-between; align-items: center;
-      padding: 0 4px 12px;
-    }
-    .acc-listbar .ttl { font-size: 1.05rem; font-weight: 800; }
-    .acc-listbar .ttl span { font-size: 0.85rem; color: var(--text-sub); font-weight: 500; }
-    .view-toggle { display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-    .view-toggle button {
-      border: none; background: var(--card); color: var(--text-sub); width: 38px; height: 34px;
-      font-size: 1rem; cursor: pointer;
-    }
-    .view-toggle button.active { background: var(--accent); color: white; }
-
-    #accounts-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-content: start; }
-    #accounts-list .account-card, #dashboard-accounts .account-card {
-      margin: 0; padding: 20px 22px; display: flex; flex-direction: column;
-      border-left: 4px solid var(--accent); transition: box-shadow 0.15s ease, transform 0.15s ease;
-    }
-    #accounts-list .account-card:hover, #dashboard-accounts .account-card:hover { box-shadow: 0 8px 24px rgba(23, 32, 74, 0.1); transform: translateY(-2px); }
-    #accounts-list .account-card .number, #dashboard-accounts .account-card .number { order: 1; margin: 0; font-size: 1rem; font-weight: 800; color: var(--text); }
-    #accounts-list .account-card .nickname, #dashboard-accounts .account-card .nickname { order: 2; margin-top: 4px; }
-    #accounts-list .account-card .balance, #dashboard-accounts .account-card .balance { order: 3; text-align: right; margin-top: 22px; font-size: 1.5rem; }
-    #accounts-list .acc-actions, #dashboard-accounts .acc-actions { order: 4; display: flex; gap: 8px; margin-top: 16px; }
-    .acc-actions button {
-      flex: 1; padding: 10px 0; border-radius: 8px; border: 1px solid var(--border);
-      background: var(--card); color: var(--text); font-weight: 700; font-size: 0.85rem; cursor: pointer;
-    }
-    .acc-actions button:first-child { background: var(--primary); color: white; border-color: var(--primary); }
-    .acc-actions button:hover { border-color: var(--accent); }
-
-    /* 목록형 보기: 한 줄에 계좌 하나 */
-    #accounts-list.as-list { grid-template-columns: 1fr; gap: 10px; }
-    #accounts-list.as-list .account-card {
-      display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 190px; align-items: center;
-      column-gap: 20px; padding: 14px 22px;
-    }
-    #accounts-list.as-list .account-card .number { grid-column: 1; grid-row: 1; }
-    #accounts-list.as-list .account-card .nickname { grid-column: 1; grid-row: 2; margin-top: 2px; }
-    #accounts-list.as-list .account-card .balance { grid-column: 2; grid-row: 1 / span 2; margin: 0; font-size: 1.25rem; }
-    #accounts-list.as-list .acc-actions { grid-column: 3; grid-row: 1 / span 2; margin: 0; }
-
-    /* ----- 거래내역조회 ----- */
-    .tx-summary {
-      display: flex !important; align-items: center; gap: 24px;
-      padding: 18px 22px; margin-bottom: 18px;
-      border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 14px;
-    }
-    .tx-summary select {
-      padding: 11px 14px; min-width: 240px; border: 1px solid var(--border); border-radius: 8px;
-      font-size: 0.95rem; font-weight: 700; color: var(--text); background: var(--card); cursor: pointer;
-    }
-    .tx-summary .bal { flex: 1; text-align: right; }
-    .tx-summary .bal .amount { font-size: 1.7rem; font-weight: 800; }
-    .tx-summary .bal .avail { font-size: 0.8rem; color: var(--text-sub); margin-top: 4px; }
-    .tx-summary .primary-btn { width: 120px; margin: 0; padding: 12px 0; }
-    .tx-toolbar { display: flex !important; justify-content: space-between; align-items: center; padding: 0 4px 10px; }
-    .tx-filter { display: flex; gap: 6px; }
-    .tx-filter button {
-      padding: 7px 16px; border-radius: 20px; border: 1px solid var(--border);
-      background: var(--card); color: var(--text-sub); font-size: 0.82rem; font-weight: 600; cursor: pointer;
-    }
-    .tx-filter button.active { background: var(--primary); border-color: var(--primary); color: white; }
-    .tx-count { font-size: 0.82rem; color: var(--text-sub); }
-
-    /* 표: 머리글과 각 행이 같은 5열 그리드를 공유 */
-    .tx-head, .tx-row {
-      display: grid !important; grid-template-columns: 140px 110px minmax(0, 1fr) 160px 160px;
-      column-gap: 16px; align-items: center; padding: 0 16px;
-    }
-    .tx-head {
-      padding-top: 12px; padding-bottom: 12px; background: #f4f5fa; border-top: 2px solid var(--primary);
-      font-size: 0.8rem; font-weight: 700; color: var(--text-sub);
-    }
-    .tx-head span:nth-child(n+4) { text-align: right; }
-    .tx-list { padding: 0; }
-    .tx-row { padding-top: 14px; padding-bottom: 14px; }
-    .tx-row:hover { background: #fafbff; }
-    .tx-row .tx-left, .tx-row .right { display: contents; }
-    .tx-row .meta { order: 1; font-size: 0.85rem; color: var(--text); }
-    .tx-row .tx-type { order: 2; }
-    .tx-row .tx-type span {
-      display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: 700;
-      background: var(--accent-soft); color: var(--accent);
-    }
-    .tx-row .tx-type span.in { background: #e3f8f0; color: var(--mint); }
-    .tx-row .desc { order: 3; margin: 0; }
-    .tx-row .delta { order: 4; text-align: right; }
-    .tx-row .after { order: 5; text-align: right; margin: 0; font-size: 0.88rem; }
-
-    /* ----- 홈(대시보드): 자산 + 청구서 요약을 나란히, 빠른 메뉴, 계좌 3열 ----- */
-    #view-dashboard.active {
-      display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 20px; align-content: start;
-    }
-    #view-dashboard .greeting { grid-column: 1 / -1; grid-row: 1; padding: 0; font-size: 1.4rem; }
-    #view-dashboard .total-card { grid-column: 1; grid-row: 2; margin: 0; padding: 28px 30px; }
-    #view-dashboard .total-card .amount { font-size: 2.3rem; }
-    #view-dashboard .bill-banner {
-      grid-column: 2; grid-row: 2; margin: 0; padding: 24px; border-radius: 20px; font-size: 0.95rem; line-height: 1.5;
-    }
-    #view-dashboard .quick-actions { grid-column: 1 / -1; grid-row: 3; padding: 0; gap: 12px; }
-    #view-dashboard .quick-actions button {
-      flex-direction: row; justify-content: center; gap: 10px; padding: 14px 0;
-      border: 1px solid var(--border); border-radius: 14px; background: var(--card); font-size: 0.92rem; font-weight: 700;
-    }
-    #view-dashboard .quick-actions button:hover { border-color: var(--accent); }
-    #view-dashboard .quick-actions .icon { width: 36px; height: 36px; border-radius: 10px; font-size: 1.05rem; }
-    #view-dashboard .section-title { grid-column: 1 / -1; grid-row: 4; padding: 0; font-size: 1.05rem; margin-top: 6px; }
-    #dashboard-accounts { grid-column: 1 / -1; grid-row: 5; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-
-    /* ----- 카드관리: 카드+버튼을 한 덩어리로 2열 ----- */
-    #cards-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-content: start; }
-    .card-item { border: 1px solid var(--border); border-radius: 20px; padding: 16px; }
-    .card-item .card-visual { margin: 0 0 14px; padding: 26px 24px; }
-    .card-item .card-actions { padding: 0; }
-
-    /* ----- 청구서: 요약 + 납부계좌 + 선택 납부, 체크박스 표 ----- */
-    .bill-summary { display: flex; align-items: center; gap: 32px; margin: 0 0 26px; padding: 22px 28px; }
-    .bill-summary .bs-info { flex: 1; }
-    .bill-summary .bs-info .amount { font-size: 1.9rem; }
-    .bs-pay { display: flex !important; flex-direction: column; gap: 6px; }
-    .bs-pay label { font-size: 0.78rem; color: var(--text-sub); font-weight: 600; }
-    .bs-pay select {
-      padding: 10px 12px; min-width: 250px; border: 1px solid var(--border); border-radius: 8px;
-      background: var(--card); font-size: 0.88rem; font-weight: 600; color: var(--text); cursor: pointer;
-    }
-    .bs-btns { display: flex; gap: 10px; }
-    .bill-summary .bs-btns button { margin: 0; width: auto; padding: 13px 22px; font-size: 0.9rem; }
-    .bill-summary #bill-pay-selected { background: var(--primary); }
-    .bill-summary #bill-pay-selected:disabled, .bill-summary #bill-pay-all:disabled { background: #c9cdea; }
-    #view-bills .section-title { padding: 0 0 10px; font-size: 1.05rem; }
-    .bill-head, .bill-row {
-      display: grid !important; grid-template-columns: 24px minmax(0, 1.4fr) 150px 160px 110px;
-      column-gap: 16px; align-items: center; padding: 0 16px;
-    }
-    .bill-head {
-      padding-top: 12px; padding-bottom: 12px; background: #f4f5fa; border-top: 2px solid var(--primary);
-      font-size: 0.8rem; font-weight: 700; color: var(--text-sub);
-    }
-    .bill-head span:nth-of-type(3) { text-align: right; }
-    .bill-head input, .bill-check { width: 18px; height: 18px; cursor: pointer; margin: 0; accent-color: var(--accent); }
-    .bill-row { margin: 0; padding-top: 14px; padding-bottom: 14px; border: none; border-bottom: 1px solid var(--border); border-radius: 0; }
-    .bill-row:hover { background: #fafbff; }
-    .bill-row .bill-info { display: contents; }
-    .bill-row .bill-check { order: 0; }
-    .bill-row .name { order: 1; }
-    .bill-row .due { order: 2; margin: 0; }
-    .bill-row .amount { order: 3; margin: 0; text-align: right; }
-    .bill-row .pay-btn { order: 4; }
-
-    /* ----- 이체: 한 페이지 폼 (좌: 입력, 우: 실시간 요약) ----- */
-    .tf-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; align-items: start; }
-    .tf-sec { padding: 22px 24px; border: 1px solid var(--border); border-radius: 14px; margin-bottom: 16px; }
-    .tf-sec h3, .tf-summary h3 { margin: 0 0 14px; font-size: 1rem; font-weight: 800; }
-    .tf-sec select, .tf-sec input {
-      width: 100%; padding: 13px 14px; border: 1px solid var(--border); border-radius: 10px;
-      font-size: 1rem; color: var(--text); background: var(--card); outline: none;
-    }
-    .tf-sec select { font-weight: 700; cursor: pointer; }
-    .tf-sec input:focus, .tf-sec select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-    .tf-hint { font-size: 0.82rem; color: var(--text-sub); margin-top: 8px; min-height: 1.2em; }
-    .tf-hint.ok { color: var(--mint); font-weight: 700; }
-    .tf-hint.err { color: var(--danger); font-weight: 600; }
-    .tf-sub { font-size: 0.8rem; color: var(--text-sub); margin: 14px 0 8px; }
-    .tf-recipients { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-    .tf-recipients .recipient-item { padding: 11px 14px; }
-    .tf-recipients .recipient-item:hover { border-color: var(--accent); }
-    .tf-recipients .recipient-item.selected { border-color: var(--accent); background: var(--accent-soft); }
-    .tf-amount-row { display: flex; align-items: center; gap: 10px; }
-    .tf-amount-row input { font-size: 1.5rem; font-weight: 800; text-align: right; }
-    .tf-amount-row span { font-size: 1.2rem; font-weight: 700; }
-    .tf-quick { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-    .tf-quick button {
-      padding: 8px 16px; border-radius: 20px; border: 1px solid var(--border); background: var(--card);
-      font-size: 0.85rem; font-weight: 600; cursor: pointer;
-    }
-    .tf-quick button:hover { border-color: var(--accent); color: var(--accent); }
-    .tf-summary {
-      position: sticky; top: 0; padding: 22px 24px; border-radius: 14px;
-      background: #f7f8fc; border: 1px solid var(--border);
-    }
-    .tf-summary .confirm-row { gap: 12px; }
-    .tf-summary .confirm-row .v { text-align: right; word-break: break-all; }
-    .tf-summary .primary-btn { width: 100%; margin: 18px 0 0; }
-
-    /* 이체 완료 화면: 가운데 정렬로 폭 제한 */
-    #view-transfer-done > * { max-width: 460px; width: 100%; margin-left: auto; margin-right: auto; }
-    #view-transfer-done .primary-btn, #view-transfer-done .ghost-btn { width: 100%; margin-top: 10px; }
-    #view-transfer-done .success-wrap { padding: 60px 0 20px; }
-    #view-transfer-done .headline { word-break: keep-all; }
-
-    /* 홈(대시보드)은 LNB 없이 전체 폭 */
-    #phone.no-lnb #lnb, #phone.no-lnb #page-head { display: none; }
-    #phone.no-lnb #main { grid-column: 1 / -1; }
-    #phone.no-lnb .view { padding-top: 24px; }
-
-    /* 챗봇: 우측 하단 플로팅 버튼 + 팝업 창 */
-    #chat-fab { position: fixed; right: 32px; bottom: 32px; width: 60px; height: 60px; font-size: 1.6rem; z-index: 31; }
-    #chat-panel {
-      inset: auto; position: fixed; right: 32px; bottom: 104px;
-      width: 380px; height: min(600px, calc(100vh - 140px));
-      border-radius: 18px; overflow: hidden; box-shadow: 0 16px 48px rgba(23, 32, 74, 0.28);
-    }
-
-    /* 헤더를 잡고 끌어서 챗 창 위치 이동 (JS: initChatDrag) */
-    .chat-header { cursor: grab; user-select: none; touch-action: none; }
-    #chat-panel.dragging .chat-header { cursor: grabbing; }
-    #chat-panel.dragging { transition: none; user-select: none; }
-
-    #toast { left: 50%; right: auto; width: 360px; transform: translate(-50%, -8px); }
-    #toast.show { transform: translate(-50%, 0); }
-  }
-
-  /* 좁은 PC(1024~1279px): 사이드 메뉴·여백·표 열 너비를 줄여 내용 열 공간 확보 */
-  @media (min-width: 1024px) and (max-width: 1279px) {
-    #phone { grid-template-columns: 200px minmax(0, 1fr); }
-    #lnb { padding: 24px 14px; }
-    .view { padding-left: 24px; padding-right: 24px; }
-    #page-head { padding-left: 24px; padding-right: 24px; }
-    .tx-head, .tx-row { grid-template-columns: 104px 92px minmax(0, 1fr) 118px 118px; column-gap: 10px; padding-left: 10px; padding-right: 10px; }
-    .bill-head, .bill-row { grid-template-columns: 24px minmax(0, 1.4fr) 120px 120px 96px; column-gap: 10px; }
-    .tf-layout { grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; }
-    .bs-pay select { min-width: 200px; }
+    html, body { height: 100%; }
+    body { overflow: hidden; }
+    #app { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+    #layout { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) var(--panel-w); }
+    #work { min-height: 0; overflow-y: auto; padding: var(--page-margin); border-right: 1px solid var(--outline-variant); }
+    #chat-panel, #chat-panel.open { display: flex; position: static; }
+    #chat-fab, #bottom-nav, .chat-close { display: none !important; }
   }
 </style>
 </head>
 <body>
-<div id="phone">
-  <div id="toast"></div>
-
-  <!-- ================= PC 전용: 상단 GNB / 좌측 LNB (모바일에서는 숨김) ================= -->
-  <header id="gnb">
-    <div class="gnb-util">
-      <div class="brand" onclick="showView('dashboard')">브이<span class="dot">•</span>뱅크</div>
-      <div class="util-links"><span><b>홍길동</b>님</span><span>고객센터</span><span>로그아웃</span></div>
+<div id="app">
+  <header id="topbar">
+    <div class="topbar-left">
+      <button type="button" class="brand" onclick="showView('home')" aria-label="브이뱅크 홈으로">
+        <span class="brand-mark" aria-hidden="true">V</span><span>브이뱅크</span>
+      </button>
+      <nav id="mainnav" aria-label="주 메뉴">
+        <button type="button" class="nav-btn" data-nav="home" onclick="showView('home')">계좌</button>
+        <button type="button" class="nav-btn" data-nav="transfer" onclick="openTransfer()">이체</button>
+        <button type="button" class="nav-btn" data-nav="cards" onclick="openCards()">카드</button>
+        <button type="button" class="nav-btn" data-nav="bills" onclick="openBills()">청구서</button>
+      </nav>
     </div>
-    <nav class="gnb-menu" id="gnb-menu"></nav>
+    <div class="user-chip"><span class="avatar" aria-hidden="true">홍</span><span class="user-name">홍길동님</span></div>
   </header>
-  <aside id="lnb">
-    <div>
-      <div class="lnb-title" id="lnb-title"></div>
-      <div id="lnb-list"></div>
-    </div>
-    <button class="lnb-chat" onclick="openChat()">&#128172; 챗봇에게 물어보세요<br /><span style="font-weight:500;">이체·카드·청구서를 말로 요청할 수 있어요</span></button>
-  </aside>
 
-  <main id="main">
-  <div id="page-head"><h1 id="page-title"></h1><div class="crumbs" id="page-crumbs"></div></div>
+  <div id="toast" role="status" aria-live="polite"></div>
 
-  <!-- ================= 대시보드 ================= -->
-  <div class="view active" id="view-dashboard">
-    <div class="topbar">
-      <div class="brand">브이<span class="dot">•</span>뱅크</div>
-      <div class="icons"><span>&#128276;</span><span>&#9776;</span></div>
-    </div>
-    <div class="greeting">안녕하세요, <span>홍길동</span>님</div>
-
-    <div class="total-card">
-      <div class="label">전체 자산</div>
-      <div class="amount" id="total-balance">0원</div>
-    </div>
-
-    <div class="quick-actions">
-      <button onclick="openTransfer()"><span class="icon">&#8644;</span>이체</button>
-      <button onclick="showView('accounts')"><span class="icon">&#128179;</span>계좌조회</button>
-      <button onclick="openCards()"><span class="icon">&#128179;</span>카드관리</button>
-      <button onclick="openBills()"><span class="icon">&#128203;</span>청구서</button>
-    </div>
-
-    <div class="bill-banner" id="dashboard-bill-banner" onclick="openBills()" style="cursor:pointer;">
-      <span id="dashboard-bill-text">전기요금 45,000원이 곧 청구될 예정이에요</span>
-      <span>&#8250;</span>
-    </div>
-
-    <div class="section-title">내 계좌 <a href="#" onclick="showView('accounts'); return false;">전체보기 &gt;</a></div>
-    <div id="dashboard-accounts"></div>
-  </div>
-
-  <!-- ================= 전체계좌조회 ================= -->
-  <div class="view" id="view-accounts">
-    <div class="subheader">
-      <button class="back" onclick="showView('dashboard')">&#8592;</button>
-      <h2>전체계좌조회</h2>
-    </div>
-    <div class="section-title m-only">예금 · 적금</div>
-
-    <div class="acc-summary d-only">
-      <div class="acc-hello">
-        <div class="hi"><span>홍길동</span>님, 안녕하세요!</div>
-        <div class="sub">내 계좌 잔액과 최근 거래를 한눈에 확인해보세요.</div>
-      </div>
-      <div class="acc-total">
-        <div class="label">예금 총잔액</div>
-        <div class="amount" id="accounts-total">0원</div>
-      </div>
-    </div>
-    <div class="acc-listbar d-only">
-      <div class="ttl">수시 입출금 <span id="accounts-count">(0계좌)</span></div>
-      <div class="view-toggle" role="group" aria-label="보기 방식">
-        <button id="vt-grid" onclick="setAccountsView('grid')" title="카드형 보기">&#9638;</button>
-        <button id="vt-list" onclick="setAccountsView('list')" title="목록형 보기">&#9776;</button>
-      </div>
-    </div>
-    <div id="accounts-list"></div>
-  </div>
-
-  <!-- ================= 계좌상세 / 거래내역 ================= -->
-  <div class="view" id="view-account-detail">
-    <div class="subheader">
-      <button class="back" onclick="showView('accounts')">&#8592;</button>
-      <h2 id="detail-title">계좌</h2>
-    </div>
-    <div class="detail-balance m-only">
-      <div class="amount" id="detail-amount">0원</div>
-      <div class="avail" id="detail-avail">출금가능금액 0원</div>
-    </div>
-    <div class="detail-actions m-only">
-      <button onclick="openTransferFrom()">이체</button>
-      <button onclick="showView('accounts')">거래내역조회</button>
-    </div>
-
-    <!-- PC 전용: 계좌 선택 + 잔액 요약 + 필터 -->
-    <div class="tx-summary d-only">
-      <select id="tx-account-select" aria-label="조회 계좌" onchange="openAccountDetail(this.value)"></select>
-      <div class="bal">
-        <div class="amount" id="tx-amount">0원</div>
-        <div class="avail" id="tx-avail">출금가능금액 0원</div>
-      </div>
-      <button class="primary-btn" onclick="openTransferFrom()">이체</button>
-    </div>
-    <div class="tx-toolbar d-only">
-      <div class="tx-filter" role="group" aria-label="거래 구분">
-        <button data-filter="all" onclick="setTxFilter('all')">전체</button>
-        <button data-filter="in" onclick="setTxFilter('in')">입금</button>
-        <button data-filter="out" onclick="setTxFilter('out')">출금</button>
-      </div>
-      <div class="tx-count" id="tx-count">총 0건</div>
-    </div>
-    <div class="tx-head d-only"><span>거래일시</span><span>구분</span><span>내용</span><span>금액</span><span>거래 후 잔액</span></div>
-
-    <div class="tx-list">
-      <div class="tx-month m-only">2026.09</div>
-      <div id="tx-rows"></div>
-    </div>
-  </div>
-
-  <!-- ================= 카드관리 ================= -->
-  <div class="view" id="view-cards">
-    <div class="subheader">
-      <button class="back" onclick="showView('dashboard')">&#8592;</button>
-      <h2>카드관리</h2>
-    </div>
-    <div id="cards-list"></div>
-  </div>
-
-  <!-- ================= 청구서 ================= -->
-  <div class="view" id="view-bills">
-    <div class="subheader">
-      <button class="back" onclick="showView('dashboard')">&#8592;</button>
-      <h2>청구서</h2>
-    </div>
-    <div class="bill-summary">
-      <div class="bs-info">
-        <div class="label" id="bill-summary-label">미납 청구서</div>
-        <div class="amount" id="bill-summary-amount">0원</div>
-      </div>
-      <div class="bs-pay d-only">
-        <label for="bill-account">납부계좌</label>
-        <select id="bill-account"></select>
-      </div>
-      <div class="bs-btns">
-        <button class="d-only" id="bill-pay-selected" onclick="paySelectedBills()" disabled>선택 납부하기</button>
-        <button id="bill-pay-all" onclick="payAllBills()">전체 납부하기</button>
-      </div>
-    </div>
-    <div class="section-title">청구 내역</div>
-    <div class="bill-head d-only">
-      <input type="checkbox" id="bill-select-all" aria-label="전체 선택" onchange="toggleAllBills(this.checked)" />
-      <span>청구서</span><span>납부기한</span><span>금액</span><span></span>
-    </div>
-    <div id="bills-list"></div>
-  </div>
-
-  <!-- ================= 이체: PC 한 페이지 폼 (모바일은 아래 4단계 화면을 그대로 사용) ================= -->
-  <div class="view" id="view-transfer-form">
-    <div class="tf-layout">
-      <div class="tf-main">
-        <section class="tf-sec">
-          <h3>출금계좌</h3>
-          <select id="tf-from" aria-label="출금계좌" onchange="onTfFromChange(this.value)"></select>
-          <div class="tf-hint" id="tf-from-hint">출금가능금액 0원</div>
-        </section>
-        <section class="tf-sec">
-          <h3>받는 계좌</h3>
-          <input id="tf-to" placeholder="계좌번호를 입력하세요" autocomplete="off" oninput="onTfToInput(this.value)" />
-          <div class="tf-hint" id="tf-to-hint"></div>
-          <div class="tf-sub">또는 목록에서 선택</div>
-          <div class="tf-recipients" id="tf-recipients"></div>
-        </section>
-        <section class="tf-sec">
-          <h3>이체금액</h3>
-          <div class="tf-amount-row">
-            <input id="tf-amount" inputmode="numeric" placeholder="0" autocomplete="off" oninput="onTfAmountInput(this)" />
-            <span>원</span>
+  <div id="layout">
+    <main id="work">
+      <!-- 결과 모름(503) 같은, 잠깐 뜨고 사라지면 안 되는 안내 -->
+      <div id="notice" role="alert" hidden>
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 21h20L12 3zM12 10v4M12 17.5v.01"/></svg>
+        <div class="grow">
+          <strong class="t-label-lg">결과 확인 중</strong>
+          <p id="notice-text"></p>
+          <div class="row">
+            <button type="button" class="btn btn-outline btn-sm" onclick="refreshFromServer()">잔액 · 상태 다시 불러오기</button>
+            <button type="button" class="btn btn-text btn-sm" onclick="hideNotice()">닫기</button>
           </div>
-          <div class="tf-hint" id="tf-amount-hint"></div>
-          <div class="tf-quick">
-            <button type="button" onclick="tfAddAmount(10000)">+1만</button>
-            <button type="button" onclick="tfAddAmount(50000)">+5만</button>
-            <button type="button" onclick="tfAddAmount(100000)">+10만</button>
-            <button type="button" onclick="tfAddAmount(1000000)">+100만</button>
-            <button type="button" onclick="tfAllAmount()">전액</button>
-            <button type="button" onclick="tfClearAmount()">초기화</button>
+        </div>
+      </div>
+
+      <!-- ================= 계좌(홈) ================= -->
+      <section class="view" id="view-home" aria-label="계좌">
+        <div class="card summary">
+          <div>
+            <span class="t-label-sm muted" id="total-label">총 보유 자산</span>
+            <h1 class="t-display num amount" id="total-balance">0원</h1>
           </div>
-        </section>
-      </div>
-
-      <aside class="tf-summary">
-        <h3>이체 정보</h3>
-        <div class="confirm-row"><span class="k">출금계좌</span><span class="v" id="tfs-from">-</span></div>
-        <div class="confirm-row"><span class="k">받는 분</span><span class="v" id="tfs-to">-</span></div>
-        <div class="confirm-row"><span class="k">이체금액</span><span class="v" id="tfs-amount">0원</span></div>
-        <div class="confirm-row"><span class="k">수수료</span><span class="v">면제</span></div>
-        <div class="confirm-row"><span class="k">이체 후 잔액</span><span class="v" id="tfs-after">-</span></div>
-        <button class="primary-btn" id="tf-submit" onclick="openTfModal()" disabled>이체하기</button>
-      </aside>
-    </div>
-  </div>
-
-  <!-- ================= 이체: 받는사람 ================= -->
-  <div class="view" id="view-transfer-recipient">
-    <div class="subheader">
-      <button class="back" onclick="showView('dashboard')">&#8592;</button>
-      <h2>이체</h2>
-    </div>
-    <div class="transfer-step">
-      <div class="field-label" style="display:flex; justify-content:space-between; align-items:center;">
-        <span>누구에게 보낼까요?</span>
-        <a href="#" id="recipient-mode-link" onclick="toggleRecipientMode(); return false;">계좌선택</a>
-      </div>
-
-      <div id="recipient-number-mode">
-        <div class="number-input-row">
-          <input id="recipient-number-display" placeholder="계좌번호 입력" value="" oninput="onRecipientNumberTyped(this.value)" />
-          <button type="button" class="clear-btn" onclick="recipientClear()">&#10005;</button>
+          <div class="summary-actions">
+            <button type="button" class="btn btn-primary" onclick="openTransfer()">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12 20 4l-6 16-2.5-6.5L4 12zM11.5 13.5 20 4"/></svg>
+              이체
+            </button>
+            <button type="button" class="btn btn-outline" id="home-bills-btn" onclick="openBills()">청구서</button>
+          </div>
         </div>
-        <div class="hint" id="recipient-number-hint">계좌번호를 입력해주세요</div>
-        <div class="keypad">
-          <button onclick="recipientDigit('1')">1</button><button onclick="recipientDigit('2')">2</button><button onclick="recipientDigit('3')">3</button>
-          <button onclick="recipientDigit('4')">4</button><button onclick="recipientDigit('5')">5</button><button onclick="recipientDigit('6')">6</button>
-          <button onclick="recipientDigit('7')">7</button><button onclick="recipientDigit('8')">8</button><button onclick="recipientDigit('9')">9</button>
-          <button onclick="recipientClear()">C</button><button onclick="recipientDigit('0')">0</button><button onclick="recipientBackspace()">&#9003;</button>
+
+        <div class="section">
+          <div class="section-head">
+            <h2 class="t-headline-md">내 계좌 목록</h2>
+            <span class="t-label-sm muted">계좌를 누르면 아래에 거래내역이 보여요</span>
+          </div>
+          <div class="account-grid" id="account-grid"></div>
         </div>
-        <button class="primary-btn" onclick="confirmRecipientNumber()">확인</button>
-      </div>
 
-      <div id="recipient-list-mode" style="display:none;">
-        <div class="recipient-list" id="recipient-list"></div>
+        <div class="section">
+          <div class="section-head">
+            <h2 class="t-headline-md" id="tx-title">거래내역</h2>
+            <div class="tx-tools">
+              <select id="tx-account-select" class="input" aria-label="조회 계좌" onchange="selectAccount(this.value)"></select>
+              <div class="seg" role="group" aria-label="거래 구분">
+                <button type="button" data-filter="all" onclick="setTxFilter('all')">전체</button>
+                <button type="button" data-filter="in" onclick="setTxFilter('in')">입금</button>
+                <button type="button" data-filter="out" onclick="setTxFilter('out')">출금</button>
+              </div>
+              <span class="t-label-sm muted" id="tx-count">총 0건</span>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr>
+                <th scope="col">일시</th><th scope="col">거래 내용</th><th scope="col" class="col-type">유형</th>
+                <th scope="col" class="r">금액</th><th scope="col" class="r col-after">거래 후 잔액</th>
+              </tr></thead>
+              <tbody id="tx-rows"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="strip">
+          <article class="card mini" aria-labelledby="home-cards-title">
+            <div class="mini-head">
+              <h3 class="mini-title t-title-md" id="home-cards-title">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="1.5"/><path d="M3 10h18M7 15h3"/></svg>
+                보유 카드
+              </h3>
+              <span id="home-cards-badge"></span>
+            </div>
+            <ul class="mini-list" id="home-cards"></ul>
+            <div class="mini-foot">
+              <span class="t-label-sm muted">잠금 · 분실 신고 · 재발급</span>
+              <button type="button" class="btn btn-text btn-sm" onclick="openCards()">카드 관리</button>
+            </div>
+          </article>
+          <article class="card mini" aria-labelledby="home-bills-title">
+            <div class="mini-head">
+              <h3 class="mini-title t-title-md" id="home-bills-title">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3zM9 8h6M9 12h6"/></svg>
+                미납 청구서
+              </h3>
+              <span id="home-bills-badge"></span>
+            </div>
+            <ul class="mini-list" id="home-bills"></ul>
+            <div class="mini-foot">
+              <span class="t-label-sm muted" id="home-bills-account"></span>
+              <button type="button" class="btn btn-primary btn-sm" id="home-pay-all" onclick="payAllBills()">한꺼번에 납부</button>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- ================= 이체 ================= -->
+      <section class="view" id="view-transfer" aria-labelledby="transfer-title" hidden>
+        <div class="page-head">
+          <h1 class="t-headline-lg" id="transfer-title">이체</h1>
+          <p>즉시 이체는 이 화면에서 바로 합니다. 조건부 · 분할 · 다른 은행 이체는 AI 상담에 말로 요청하고, 승인 카드로 내용을 확인한 뒤 실행돼요.</p>
+        </div>
+        <div class="tabs" role="tablist" aria-label="이체 종류">
+          <button type="button" class="tab" role="tab" id="tab-now" data-tab="now" aria-controls="panel-now" aria-selected="true">즉시 이체</button>
+          <button type="button" class="tab" role="tab" id="tab-conditional" data-tab="conditional" aria-controls="panel-conditional" aria-selected="false" tabindex="-1">조건부 이체 (잔액 유지)</button>
+          <button type="button" class="tab" role="tab" id="tab-split" data-tab="split" aria-controls="panel-split" aria-selected="false" tabindex="-1">분할 이체 (여러 계좌)</button>
+          <button type="button" class="tab" role="tab" id="tab-interbank" data-tab="interbank" aria-controls="panel-interbank" aria-selected="false" tabindex="-1">다른 은행 이체</button>
+        </div>
+
+        <div class="card form" id="panel-now" role="tabpanel" aria-labelledby="tab-now">
+          <div class="field">
+            <label for="tf-from">출금 계좌</label>
+            <select id="tf-from" class="input" onchange="onTfFromChange(this.value)"></select>
+            <div class="hint" id="tf-from-hint">출금가능금액 0원</div>
+          </div>
+          <div class="field">
+            <label for="tf-to">받는 계좌번호</label>
+            <input id="tf-to" class="input" placeholder="계좌번호를 입력하세요" autocomplete="off" oninput="onTfToInput(this.value)" />
+            <div class="hint" id="tf-to-hint" role="status"></div>
+            <span class="t-label-sm muted">또는 목록에서 고르기</span>
+            <div class="chips" id="tf-recipients"></div>
+          </div>
+          <div class="field">
+            <label for="tf-amount">이체 금액</label>
+            <div class="amount-row">
+              <input id="tf-amount" class="input" inputmode="numeric" placeholder="0" autocomplete="off" oninput="onTfAmountInput(this)" />
+              <span class="t-title-md">원</span>
+            </div>
+            <div class="hint" id="tf-amount-hint"></div>
+            <div class="quick">
+              <button type="button" class="btn btn-outline btn-sm" onclick="tfAddAmount(10000)">+1만</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="tfAddAmount(50000)">+5만</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="tfAddAmount(100000)">+10만</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="tfAddAmount(1000000)">+100만</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="tfAllAmount()">전액</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="tfClearAmount()">초기화</button>
+            </div>
+          </div>
+          <div class="preview" aria-label="이체 정보">
+            <div class="kv"><span class="t-title-md">이체 정보</span><span class="t-label-sm muted">입력하는 대로 바뀌어요</span></div>
+            <div class="kv"><span class="k">출금 계좌</span><span class="v" id="tfs-from">-</span></div>
+            <div class="kv"><span class="k">받는 분</span><span class="v" id="tfs-to">-</span></div>
+            <div class="kv"><span class="k">수수료</span><span class="v">면제</span></div>
+            <div class="kv"><span class="k">이체 후 잔액</span><span class="v num" id="tfs-after">-</span></div>
+            <div class="kv"><span class="k">이체 금액</span><span class="v big" id="tfs-amount">0원</span></div>
+          </div>
+          <div class="form-foot">
+            <button type="button" class="btn btn-primary" id="tf-submit" onclick="openTfModal()" disabled>이체하기</button>
+          </div>
+        </div>
+
+        <!-- 웹 API 가 없는 이체: 가짜 입력 폼 대신 설명 + AI 상담 패널에 예시 요청 채우기(실행은 늘 채팅의 승인 카드) -->
+        <div class="card handoff" id="panel-conditional" role="tabpanel" aria-labelledby="tab-conditional" hidden>
+          <h2 class="t-title-md">출금 계좌에 남길 금액을 정하고 나머지를 보내요</h2>
+          <ul>
+            <li>"얼마를 남기고 보내 줘" 처럼 말하면, 보낼 금액을 계산해 승인 카드에 보여 드려요.</li>
+            <li>승인 카드에서 보낼 금액과 남는 금액을 확인한 뒤에만 실행돼요.</li>
+          </ul>
+          <p class="example" id="ex-conditional"></p>
+          <div><button type="button" class="btn btn-primary" onclick="askAI(exampleText('conditional'))">AI 상담으로 하기</button></div>
+        </div>
+        <div class="card handoff" id="panel-split" role="tabpanel" aria-labelledby="tab-split" hidden>
+          <h2 class="t-title-md">한 출금 계좌에서 여러 계좌로 나눠 보내요</h2>
+          <ul>
+            <li>받는 계좌마다 금액을 말하면 한 번에 요청돼요.</li>
+            <li>승인 카드에 받는 계좌별 금액과 합계가 나와요.</li>
+          </ul>
+          <p class="example" id="ex-split"></p>
+          <div><button type="button" class="btn btn-primary" onclick="askAI(exampleText('split'))">AI 상담으로 하기</button></div>
+        </div>
+        <div class="card handoff" id="panel-interbank" role="tabpanel" aria-labelledby="tab-interbank" hidden>
+          <h2 class="t-title-md">다른 은행 계좌로 보내요</h2>
+          <ul>
+            <li>받는 은행 · 계좌번호 · 받는 분 이름을 말하면 승인 카드로 확인해요. 빠진 정보는 상담이 되물어요.</li>
+            <li>상대 은행의 답이 늦으면 "처리 중"으로 알려 드리고, 결과가 확정되면 상담 창에 후속 알림이 와요.</li>
+          </ul>
+          <p class="example" id="ex-interbank"></p>
+          <div><button type="button" class="btn btn-primary" onclick="askAI(exampleText('interbank'))">AI 상담으로 하기</button></div>
+        </div>
+
+        <div class="card done" id="transfer-done" hidden>
+          <div class="done-check" aria-hidden="true">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
+          </div>
+          <span class="badge badge-success">완료</span>
+          <h2 class="t-headline-md" id="done-headline">이체가 완료되었습니다</h2>
+          <p class="muted" id="done-sub">수수료 면제</p>
+          <div class="done-actions">
+            <button type="button" class="btn btn-outline" onclick="showView('home')">홈으로</button>
+            <button type="button" class="btn btn-primary" onclick="selectAccount(transfer.fromId)">거래내역 보기</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= 카드 ================= -->
+      <section class="view" id="view-cards" aria-labelledby="cards-title" hidden>
+        <div class="page-head">
+          <h1 class="t-headline-lg" id="cards-title">카드 관리</h1>
+          <p>일시 잠금 · 분실 신고 · 재발급 신청은 여기서 바로 합니다. 재발급 배송지 바꾸기 · 신청 취소는 AI 상담으로 요청해요.</p>
+        </div>
+        <div class="card-grid" id="cards-list"></div>
+      </section>
+
+      <!-- ================= 청구서 ================= -->
+      <section class="view" id="view-bills" aria-labelledby="bills-title" hidden>
+        <div class="page-head">
+          <h1 class="t-headline-lg" id="bills-title">청구서 납부</h1>
+          <p>한꺼번에 낼 때 잔액이 모자란 청구서는 건너뛰고 알려 드려요.</p>
+        </div>
+        <div class="card bill-summary">
+          <div>
+            <span class="t-label-sm muted" id="bill-summary-label">미납 청구서</span>
+            <div class="t-headline-lg num" id="bill-summary-amount">0원</div>
+          </div>
+          <div class="bill-pay">
+            <div class="field">
+              <label for="bill-account" class="t-label-sm">납부 계좌</label>
+              <select id="bill-account" class="input" onchange="renderHomeBills()"></select>
+            </div>
+            <button type="button" class="btn btn-outline" id="bill-pay-selected" onclick="paySelectedBills()" disabled>선택 납부하기</button>
+            <button type="button" class="btn btn-primary" id="bill-pay-all" onclick="payAllBills()">전체 납부하기</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr>
+              <th scope="col" class="chk"><input type="checkbox" class="check" id="bill-select-all" aria-label="전체 선택" onchange="toggleAllBills(this.checked)" /></th>
+              <th scope="col">청구서</th><th scope="col">납부기한</th><th scope="col" class="r">금액</th>
+              <th scope="col">상태</th><th scope="col" class="r"><span class="sr-only">납부</span></th>
+            </tr></thead>
+            <tbody id="bills-list"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <!-- ================= AI 상담 패널(넓은 화면은 늘 보임, 좁은 화면은 버튼으로 엶) ================= -->
+    <aside id="chat-panel" aria-labelledby="chat-title">
+      <div class="chat-head">
+        <div class="chat-id">
+          <span class="chat-logo" aria-hidden="true">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4V5zM9 10.5h.01M12 10.5h.01M15 10.5h.01"/></svg>
+          </span>
+          <div>
+            <h2 class="t-title-md" id="chat-title">브이뱅크 AI 상담</h2>
+            <p class="t-label-sm muted">실행 전 승인 카드 확인 · 약관 출처 제공</p>
+          </div>
+        </div>
+        <div class="chat-head-right">
+          <span class="badge badge-neutral" id="chat-state">연결 전</span>
+          <button type="button" class="btn btn-outline btn-sm chat-close" onclick="closeChat()">닫기</button>
+        </div>
       </div>
-    </div>
+      <div id="log" aria-live="polite"></div>
+      <div class="chat-foot">
+        <div class="suggest" aria-label="예시 요청">
+          <button type="button" onclick="askAI('내 계좌 잔액 알려 줘')">내 계좌 잔액</button>
+          <button type="button" onclick="askAI('미납 청구서 알려 줘')">미납 청구서</button>
+          <button type="button" onclick="askAI('예금거래 기본약관에서 예금 지급에 관한 내용 찾아 줘')">약관 물어보기</button>
+        </div>
+        <form id="form">
+          <input id="input" class="input" autocomplete="off" placeholder="말로 은행 업무나 약관을 물어보세요" aria-label="상담 메시지" />
+          <button id="send" class="btn btn-primary" aria-label="보내기">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>
+          </button>
+        </form>
+      </div>
+    </aside>
   </div>
 
-  <!-- ================= 이체: 금액 ================= -->
-  <div class="view" id="view-transfer-amount">
-    <div class="subheader">
-      <button class="back" onclick="showView('transfer-recipient')">&#8592;</button>
-      <h2>이체</h2>
-    </div>
-    <div class="transfer-step">
-      <div class="amount-display">
-        <div class="to" id="amount-to">받는 분</div>
-        <div class="num" id="amount-num">0원</div>
-        <div class="avail" id="amount-avail">출금가능금액 0원</div>
-      </div>
-      <div class="quick-amounts">
-        <button onclick="setAmount('all')">전액</button>
-        <button onclick="addAmount(100000)">10만</button>
-        <button onclick="addAmount(50000)">5만</button>
-        <button onclick="addAmount(10000)">1만</button>
-      </div>
-      <div class="keypad">
-        <button onclick="typeDigit('1')">1</button><button onclick="typeDigit('2')">2</button><button onclick="typeDigit('3')">3</button>
-        <button onclick="typeDigit('4')">4</button><button onclick="typeDigit('5')">5</button><button onclick="typeDigit('6')">6</button>
-        <button onclick="typeDigit('7')">7</button><button onclick="typeDigit('8')">8</button><button onclick="typeDigit('9')">9</button>
-        <button onclick="clearAmount()">C</button><button onclick="typeDigit('0')">0</button><button onclick="backspaceAmount()">&#9003;</button>
-      </div>
-      <button class="primary-btn" id="amount-confirm" onclick="goConfirm()" disabled>확인</button>
-    </div>
-  </div>
+  <!-- ================= 좁은 화면 전용: 아래 탭 · 상담 버튼 ================= -->
+  <nav id="bottom-nav" aria-label="주 메뉴">
+    <button type="button" data-nav="home" onclick="showView('home')">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20H4v-9.5z"/></svg>계좌
+    </button>
+    <button type="button" data-nav="transfer" onclick="openTransfer()">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h15l-4-4M20 16H5l4 4"/></svg>이체
+    </button>
+    <button type="button" data-nav="cards" onclick="openCards()">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="1.5"/><path d="M3 10h18"/></svg>카드
+    </button>
+    <button type="button" data-nav="bills" onclick="openBills()">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3zM9 8h6M9 12h6"/></svg>청구서
+    </button>
+  </nav>
+  <button type="button" id="chat-fab" onclick="openChat()" aria-label="AI 상담 열기" aria-controls="chat-panel" aria-expanded="false">
+    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4V5z"/></svg>
+    <span class="fab-dot" id="fab-dot" hidden></span>
+  </button>
 
-  <!-- ================= 이체: 확인 ================= -->
-  <div class="view" id="view-transfer-confirm">
-    <div class="subheader">
-      <button class="back" onclick="showView('transfer-amount')">&#8592;</button>
-      <h2>이체 확인</h2>
-    </div>
-    <div class="transfer-step">
-      <div class="amount-display">
-        <div class="num" id="confirm-num">0원</div>
-      </div>
-      <div class="confirm-row"><span class="k">출금계좌</span><span class="v" id="confirm-from">-</span></div>
-      <div class="confirm-row"><span class="k">받는분</span><span class="v" id="confirm-to">-</span></div>
-      <div class="confirm-row"><span class="k">수수료</span><span class="v">면제</span></div>
-    </div>
-    <button class="primary-btn" onclick="doTransfer()">이체</button>
-    <button class="ghost-btn" onclick="showView('dashboard')">취소</button>
-  </div>
-
-  <!-- ================= 이체: 완료 ================= -->
-  <div class="view" id="view-transfer-done">
-    <div class="subheader">
-      <h2>이체 완료</h2>
-    </div>
-    <div class="success-wrap">
-      <div class="success-check">&#10003;</div>
-      <div class="headline" id="done-headline">이체가 완료되었습니다</div>
-      <div class="sub">수수료 면제</div>
-    </div>
-    <button class="primary-btn" onclick="showView('dashboard')">홈으로</button>
-    <button class="ghost-btn" onclick="showView('accounts')">거래내역조회</button>
-  </div>
-
-  </main>
-
-  <!-- ================= 하단 네비게이션 (모바일 전용) ================= -->
-  <div id="bottom-nav">
-    <button data-nav="dashboard" onclick="showView('dashboard')"><span class="icon">&#127968;</span>홈</button>
-    <button data-nav="accounts" onclick="showView('accounts')"><span class="icon">&#128179;</span>전체계좌</button>
-    <button data-nav="transfer" onclick="openTransfer()"><span class="icon">&#8644;</span>이체</button>
-  </div>
-
-  <!-- ================= PC 이체 확인 모달 ================= -->
-  <div id="tf-modal" class="modal" role="dialog" aria-modal="true" aria-label="이체 확인">
+  <!-- ================= 이체 확인 창 ================= -->
+  <div id="tf-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="tfm-title">
     <div class="modal-box">
-      <h3>아래 내용으로 이체할까요?</h3>
-      <div class="modal-amount" id="tfm-amount">0원</div>
-      <div class="confirm-row"><span class="k">출금계좌</span><span class="v" id="tfm-from">-</span></div>
-      <div class="confirm-row"><span class="k">받는 분</span><span class="v" id="tfm-to">-</span></div>
-      <div class="confirm-row"><span class="k">수수료</span><span class="v">면제</span></div>
+      <h3 class="t-title-md" id="tfm-title">아래 내용으로 이체할까요?</h3>
+      <div class="modal-amount t-headline-lg num" id="tfm-amount">0원</div>
+      <div class="kv"><span class="k">출금 계좌</span><span class="v" id="tfm-from">-</span></div>
+      <div class="kv"><span class="k">받는 분</span><span class="v" id="tfm-to">-</span></div>
+      <div class="kv"><span class="k">수수료</span><span class="v">면제</span></div>
       <div class="modal-btns">
-        <button class="ghost-btn" onclick="closeTfModal()">취소</button>
-        <button class="primary-btn" id="tfm-ok" onclick="confirmTfTransfer()">이체</button>
+        <button type="button" class="btn btn-outline" onclick="closeTfModal()">취소</button>
+        <button type="button" class="btn btn-primary" id="tfm-ok" onclick="confirmTfTransfer()">이체</button>
       </div>
     </div>
   </div>
-
-  <!-- ================= 챗봇 ================= -->
-  <button id="chat-fab" onclick="openChat()">&#128172;</button>
-  <div id="chat-panel">
-    <div class="chat-header">
-      <span class="title">브이뱅크 상담</span>
-      <button onclick="closeChat()">닫기</button>
-    </div>
-    <div id="log"></div>
-    <form class="chat-input-bar" id="form">
-      <input id="input" autocomplete="off" placeholder="메시지를 입력하세요" />
-      <button id="send">전송</button>
-    </form>
-  </div>
-
 </div>
 
 <script>
-  /* ---------------- 서버 상태 (실 API로 채워짐) ---------------- */
-  const DEFAULT_BILL_ACCOUNT_ID = "demo-acc-1"; // 청구서는 계좌에 안 묶여있어서 납부계좌를 골라야 함 — 생활비로 고정(단순화)
+  /* 모든 숫자 · 이름은 API 에서. 서버 · 사용자 글은 textContent 로만 넣는다(HTML 로 해석하지 않음) —
+     innerHTML 은 답의 마크다운(renderMarkdown: 먼저 이스케이프)에만 쓴다. */
+  const DEFAULT_BILL_ACCOUNT_ID = "demo-acc-1"; // 청구서는 계좌에 안 묶여 있어 납부 계좌를 고름 — 처음 값은 생활비
   let accounts = [];
   let cards = [];
   let bills = [];
+  let externalRecipients = [];
 
-  const won = (n) => n.toLocaleString("ko-KR") + "원";
-  const fmtDate = (iso) => iso.replaceAll("-", ".");
+  const $ = (id) => document.getElementById(id);
+  const won = (n) => Number(n).toLocaleString("ko-KR") + "원";
+  const fmtDate = (iso) => String(iso).replaceAll("-", ".");
   const fmtDateTime = (iso) => {
     const d = new Date(iso);
     const pad = (n) => String(n).padStart(2, "0");
-    return `${pad(d.getMonth() + 1)}.${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   };
+  const isDesktop = () => window.matchMedia("(min-width: 1024px)").matches;
+
+  // DOM 만들기: 글자는 모두 텍스트 노드(문자열 자식 · text 속성)로 들어간다
+  function h(tag, props, ...children) {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(props || {})) {
+      if (value == null || value === false) continue;
+      if (key === "class") node.className = value;
+      else if (key === "text") node.textContent = value;
+      else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+      else node.setAttribute(key, value === true ? "" : value);
+    }
+    for (const child of children.flat()) {
+      if (child == null || child === false) continue;
+      node.append(child instanceof Node ? child : String(child));
+    }
+    return node;
+  }
+  const ICONS = {
+    pencil: "M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4",
+    shield: "M12 3 4 6v6c0 4.4 3.4 8.3 8 9 4.6-.7 8-4.6 8-9V6l-8-3zM9 12l2 2 4-4",
+    bell: "M6 16v-5a6 6 0 1 1 12 0v5l2 2H4l2-2zM10 21h4",
+    check: "m5 12.5 4.5 4.5L19 7.5",
+  };
+  function icon(name) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("class", "ico");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "2");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", ICONS[name]);
+    svg.append(path);
+    return svg;
+  }
+  const badge = (text, tone) => h("span", { class: `badge badge-${tone}`, text });
+  function setBadge(node, text, tone) { node.textContent = text; node.className = `badge badge-${tone}`; }
 
   let toastTimer = null;
   function showToast(text) {
-    const el = document.getElementById("toast");
+    const el = $("toast");
     el.textContent = text;
     el.classList.add("show");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
   }
+  function showNotice(text) {
+    $("notice-text").textContent = text;
+    $("notice").hidden = false;
+    $("work").scrollTop = 0;
+    window.scrollTo(0, 0);
+  }
+  function hideNotice() { $("notice").hidden = true; }
 
   async function apiGet(path) {
     const res = await fetch(path);
@@ -1063,13 +802,36 @@
       body: JSON.stringify(body || {}),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.detail || "요청을 처리할 수 없습니다");
+    if (!res.ok) {
+      const err = new Error(data.detail || "요청을 처리할 수 없습니다");
+      err.status = res.status;
+      throw err;
+    }
     return data;
+  }
+  // 화면(REST) 실행의 실패 안내. 503 = 은행의 답을 못 받아 결과를 모름(실패 아님, 두 번 처리 안 됨) —
+  // 사라지는 알림 대신 남는 안내로 서버 문장을 그대로 보이고, 잔액 · 상태를 다시 불러온다.
+  function reportActionError(err) {
+    if (err.status === 503) {
+      showNotice(err.message);
+      refreshFromServer();
+      return;
+    }
+    showToast(err.message);
   }
 
   async function loadAccounts() { accounts = await apiGet("/api/accounts"); }
   async function loadCards() { cards = await apiGet("/api/cards"); }
   async function loadBills() { bills = await apiGet("/api/bills"); }
+  async function loadRecipients() {
+    try {
+      externalRecipients = await apiGet("/api/accounts/recipients");
+    } catch (err) {
+      externalRecipients = [];
+      // 6단계: 은행 백엔드는 남의 계좌 목록을 주지 않는다(501, 설계) — 알림 없이 넘기고 받는 사람은 직접 입력·내 다른 계좌만
+      if (err.status !== 501) showToast(err.message);
+    }
+  }
 
   function accountNickname(accountId) {
     const acc = accounts.find((a) => a.account_id === accountId);
@@ -1078,45 +840,65 @@
     return recipient ? recipient.nickname : accountId;
   }
 
-  function renderAccountCard(acc, clickable) {
-    const div = document.createElement("div");
-    div.className = "account-card";
-    div.innerHTML = `
-      <div class="nickname">브이뱅크ONE통장 · ${acc.nickname}</div>
-      <div class="number">${acc.account_id}</div>
-      <div class="balance">${won(acc.balance)}</div>
-      <div class="acc-actions">
-        <button onclick="event.stopPropagation(); openAccountDetail('${acc.account_id}')">조회</button>
-        <button onclick="event.stopPropagation(); currentAccountId = '${acc.account_id}'; openTransferFrom()">이체</button>
-      </div>`;
-    if (clickable) div.onclick = () => openAccountDetail(acc.account_id);
-    return div;
+  /* ---------------- 화면 전환 ---------------- */
+  const VIEWS = ["home", "transfer", "cards", "bills"];
+  let currentView = "home";
+  function showView(name) {
+    currentView = name;
+    VIEWS.forEach((v) => { $("view-" + v).hidden = v !== name; });
+    document.querySelectorAll("[data-nav]").forEach((b) => {
+      const on = b.dataset.nav === name;
+      b.classList.toggle("active", on);
+      if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    });
+    $("work").scrollTop = 0;
+    if (!isDesktop()) window.scrollTo(0, 0);
   }
 
-  function renderDashboard() {
-    const total = accounts.reduce((s, a) => s + a.balance, 0);
-    document.getElementById("total-balance").textContent = won(total);
-    const wrap = document.getElementById("dashboard-accounts");
-    wrap.innerHTML = "";
-    accounts.forEach((a) => wrap.appendChild(renderAccountCard(a, true)));
+  /* ---------------- 계좌(홈) ---------------- */
+  function renderHome() {
+    $("total-label").textContent = `총 보유 자산 (${accounts.length}개 계좌)`;
+    $("total-balance").textContent = won(accounts.reduce((s, a) => s + a.balance, 0));
+    $("home-bills-btn").textContent = bills.length ? `청구서 ${bills.length}건 납부` : "청구서";
+    renderAccountGrid();
+    renderTxAccountSelect();
+    renderHomeCards();
+    renderHomeBills();
   }
 
-  // PC 전체계좌조회: 카드형(grid) / 목록형(list) 보기 전환. 모바일은 이 상태와 무관하게 항상 세로 카드.
-  let accountsViewMode = "grid";
-  function setAccountsView(mode) {
-    accountsViewMode = mode;
-    document.getElementById("accounts-list").classList.toggle("as-list", mode === "list");
-    document.getElementById("vt-grid").classList.toggle("active", mode === "grid");
-    document.getElementById("vt-list").classList.toggle("active", mode === "list");
+  function renderAccountGrid() {
+    const grid = $("account-grid");
+    grid.replaceChildren();
+    if (accounts.length === 0) grid.append(h("p", { class: "empty", text: "계좌가 없어요" }));
+    accounts.forEach((a) => {
+      const selected = a.account_id === currentAccountId;
+      const stop = (fn) => (e) => { e.stopPropagation(); fn(); };
+      const card = h("article", { class: "card acc-card" + (selected ? " selected" : "") },
+        h("div", { class: "acc-head" },
+          h("div", {},
+            h("div", { class: "acc-name" },
+              h("h3", { class: "t-title-md", text: a.nickname }),
+              h("button", { type: "button", class: "icon-btn", title: "별명 바꾸기(AI 상담)",
+                "aria-label": `${a.nickname} 별명 바꾸기 — AI 상담에 요청 채우기`,
+                onclick: stop(() => askAI(`${a.nickname} 계좌 별명을 '새 별명'으로 바꿔 줘`)) }, icon("pencil"))),
+            h("p", { class: "t-mono-sm muted", text: a.account_id })),
+          selected ? badge("보는 중", "info") : null),
+        h("div", { class: "acc-foot" },
+          h("span", { class: "t-label-sm muted", text: "잔액" }),
+          h("strong", { class: "t-headline-md num", text: won(a.balance) })),
+        h("div", { class: "acc-actions" },
+          h("button", { type: "button", class: "btn btn-outline btn-sm", "aria-pressed": String(selected),
+            onclick: stop(() => selectAccount(a.account_id)) }, "거래내역"),
+          h("button", { type: "button", class: "btn btn-tonal btn-sm", onclick: stop(() => startTransfer(a.account_id)) }, "이체")));
+      card.addEventListener("click", () => selectAccount(a.account_id));
+      grid.append(card);
+    });
   }
 
-  function renderAccountsList() {
-    const wrap = document.getElementById("accounts-list");
-    wrap.innerHTML = "";
-    accounts.forEach((a) => wrap.appendChild(renderAccountCard(a, true)));
-    document.getElementById("accounts-total").textContent = won(accounts.reduce((s, a) => s + a.balance, 0));
-    document.getElementById("accounts-count").textContent = `(${accounts.length}계좌)`;
-    setAccountsView(accountsViewMode);
+  function renderTxAccountSelect() {
+    const select = $("tx-account-select");
+    select.replaceChildren(...accounts.map((a) => h("option", { value: a.account_id, text: `${a.nickname} · ${a.account_id}` })));
+    if (currentAccountId) select.value = currentAccountId;
   }
 
   const TX_LABEL = {
@@ -1126,47 +908,39 @@
     BILL_PAYMENT: () => "청구서납부",
   };
   const TX_SIGN = { TRANSFER_OUT: -1, TRANSFER_IN: 1, CARD_PAYMENT: -1, BILL_PAYMENT: -1 };
-
-  // PC 표의 "구분" 열 (모바일 화면에서는 숨김)
   const TX_TYPE_NAME = { TRANSFER_OUT: "이체출금", TRANSFER_IN: "이체입금", CARD_PAYMENT: "카드결제", BILL_PAYMENT: "청구서납부" };
 
   let currentAccountId = null;
-  let txRowsData = [];      // 현재 계좌의 거래(부호 있는 금액·거래 후 잔액까지 계산된 상태)
+  let txRowsData = [];      // 고른 계좌의 거래(부호 있는 금액 · 거래 후 잔액까지 계산된 상태)
   let txFilter = "all";     // "all" | "in" | "out"
   let txLoaded = false;     // 응답 도착 전에 "거래내역이 없어요"가 깜빡이지 않게 구분
 
-  async function openAccountDetail(id) {
+  async function selectAccount(id, options) {
+    const acc = accounts.find((a) => a.account_id === id);
+    if (!acc) return;
     currentAccountId = id;
-    txFilter = "all";
+    if (!(options && options.keepFilter)) txFilter = "all";
     txRowsData = [];
     txLoaded = false;
-    const acc = accounts.find((a) => a.account_id === id);
-    document.getElementById("detail-title").textContent = acc.nickname;
-    document.getElementById("detail-amount").textContent = won(acc.balance);
-    document.getElementById("detail-avail").textContent = "출금가능금액 " + won(acc.balance);
-    document.getElementById("tx-amount").textContent = won(acc.balance);
-    document.getElementById("tx-avail").textContent = "출금가능금액 " + won(acc.balance);
-    const select = document.getElementById("tx-account-select");
-    select.innerHTML = accounts
-      .map((a) => `<option value="${a.account_id}">${a.nickname} · ${a.account_id}</option>`)
-      .join("");
-    select.value = id;
-    showView("account-detail");
+    renderAccountGrid();
+    renderTxAccountSelect();
+    $("tx-title").textContent = `${acc.nickname} 거래내역`;
     renderTransactions();
+    if (currentView !== "home") showView("home");
 
     let transactions;
     try {
-      transactions = await apiGet(`/api/accounts/${id}/transactions`);
+      transactions = await apiGet(`/api/accounts/${encodeURIComponent(id)}/transactions`);
     } catch (err) {
       showToast(err.message);
       return;
     }
     if (currentAccountId !== id) return; // 응답을 기다리는 사이 다른 계좌로 바뀌었으면 버린다
-    // 서버는 최신순으로 내려주고 "거래 후 잔액"은 도메인에 없는 값이라, 현재 잔액에서부터
-    // 거꾸로 누적 계산한다(after[0] = 현재 잔액, after[i+1] = after[i] - 그 거래의 부호 있는 금액).
-    let after = acc.balance;
+    // 서버는 최신순으로 내려주고 "거래 후 잔액"은 도메인에 없는 값이라, 지금 잔액에서부터
+    // 거꾸로 누적 계산한다(after[0] = 지금 잔액, after[i+1] = after[i] - 그 거래의 부호 있는 금액).
+    let after = (accounts.find((a) => a.account_id === id) || acc).balance;
     txRowsData = transactions.map((t) => {
-      const signed = TX_SIGN[t.transaction_type] * t.amount;
+      const signed = (TX_SIGN[t.transaction_type] || -1) * t.amount;
       const row = { t, signed, after };
       after -= signed;
       return row;
@@ -1181,36 +955,70 @@
   }
 
   function renderTransactions() {
-    document.querySelectorAll(".tx-filter button").forEach((b) => {
-      b.classList.toggle("active", b.dataset.filter === txFilter);
+    document.querySelectorAll(".seg button[data-filter]").forEach((b) => {
+      const on = b.dataset.filter === txFilter;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", String(on));
     });
     const shown = txRowsData.filter((r) => txFilter === "all" || (txFilter === "in" ? r.signed > 0 : r.signed < 0));
-    document.getElementById("tx-count").textContent = `총 ${shown.length}건`;
+    $("tx-count").textContent = `총 ${shown.length}건`;
 
-    const rows = document.getElementById("tx-rows");
-    rows.innerHTML = "";
+    const rows = $("tx-rows");
+    rows.replaceChildren();
     if (shown.length === 0) {
-      rows.innerHTML = `<div class="tx-empty">${txLoaded ? "거래내역이 없어요" : "불러오는 중이에요"}</div>`;
+      const text = !currentAccountId ? "계좌를 고르면 거래내역이 보여요" : txLoaded ? "거래내역이 없어요" : "불러오는 중이에요";
+      rows.append(h("tr", {}, h("td", { class: "table-empty", colspan: "5", text })));
       return;
     }
     shown.forEach(({ t, signed, after }) => {
-      const row = document.createElement("div");
-      row.className = "tx-row";
-      row.innerHTML = `
-        <div class="tx-left">
-          <div class="meta">${fmtDateTime(t.created_at)}</div>
-          <div class="desc">${TX_LABEL[t.transaction_type](t)}</div>
-        </div>
-        <div class="tx-type d-only"><span class="${signed > 0 ? "in" : ""}">${TX_TYPE_NAME[t.transaction_type]}</span></div>
-        <div class="right">
-          <div class="delta ${signed > 0 ? "plus" : "minus"}">${signed > 0 ? "+" : "-"}${won(Math.abs(signed))}</div>
-          <div class="after">${won(after)}</div>
-        </div>`;
-      rows.appendChild(row);
+      const label = (TX_LABEL[t.transaction_type] || (() => t.transaction_type))(t);
+      rows.append(h("tr", {},
+        h("td", { class: "t-mono-sm muted num nowrap", text: fmtDateTime(t.created_at) }),
+        h("td", { text: label }),
+        h("td", { class: "col-type t-label-sm muted", text: TX_TYPE_NAME[t.transaction_type] || t.transaction_type }),
+        h("td", { class: "r amt" + (signed > 0 ? " amt-in" : "") },
+          `${signed > 0 ? "+" : "-"}${won(Math.abs(signed))}`,
+          h("span", { class: "m-after", text: `잔액 ${won(after)}` })),
+        h("td", { class: "r col-after num", text: won(after) })));
     });
   }
 
-  /* ---------------- 카드관리 ---------------- */
+  const CARD_STATUS = {
+    USABLE: ["정상 사용", "success"],
+    LOCKED: ["일시 잠금", "warning"],
+    LOST: ["분실 정지", "error"],
+  };
+  const cardStatus = (c) => CARD_STATUS[c.status] || [c.status, "neutral"];
+
+  function renderHomeCards() {
+    const list = $("home-cards");
+    list.replaceChildren();
+    if (cards.length === 0) list.append(h("li", { class: "muted", text: "카드가 없어요" }));
+    cards.forEach((c) => {
+      const [text, tone] = cardStatus(c);
+      list.append(h("li", {}, h("span", { text: `${c.name} · ${c.kind}카드` }), badge(text, tone)));
+    });
+    const wrap = $("home-cards-badge");
+    wrap.replaceChildren(badge(`${cards.length}장`, "neutral"));
+  }
+
+  function renderHomeBills() {
+    const total = bills.reduce((s, b) => s + b.amount, 0);
+    $("home-bills-badge").replaceChildren(bills.length
+      ? badge(`${bills.length}건 · ${won(total)}`, "warning")
+      : badge("미납 없음", "success"));
+    const list = $("home-bills");
+    list.replaceChildren();
+    if (bills.length === 0) list.append(h("li", { class: "muted", text: "납부할 청구서가 없어요" }));
+    bills.slice(0, 4).forEach((b) => {
+      list.append(h("li", {}, h("span", { text: `${b.name} · 기한 ${fmtDate(b.due_date)}` }), h("strong", { class: "num", text: won(b.amount) })));
+    });
+    if (bills.length > 4) list.append(h("li", { class: "muted", text: `외 ${bills.length - 4}건` }));
+    $("home-bills-account").textContent = `납부 계좌: ${accountNickname(billPayAccountId())}`;
+    $("home-pay-all").disabled = bills.length === 0;
+  }
+
+  /* ---------------- 카드 ---------------- */
   async function openCards() {
     try {
       await loadCards();
@@ -1219,65 +1027,67 @@
       return;
     }
     renderCards();
+    renderHomeCards();
     showView("cards");
   }
 
   function renderCards() {
-    const wrap = document.getElementById("cards-list");
-    wrap.innerHTML = "";
+    const wrap = $("cards-list");
+    wrap.replaceChildren();
+    if (cards.length === 0) wrap.append(h("p", { class: "empty", text: "카드가 없어요" }));
     cards.forEach((c) => {
-      const item = document.createElement("div");   // 카드+버튼을 한 덩어리로 묶는다(PC 그리드의 한 칸)
-      item.className = "card-item";
-      wrap.appendChild(item);
-      const visual = document.createElement("div");
-      visual.className = "card-visual";
-      visual.innerHTML = `
-        <div class="card-status-badge ${c.status === "USABLE" ? "" : "locked"}">${c.status === "USABLE" ? "정상" : c.status === "LOCKED" ? "일시잠금" : "분실정지"}</div>
-        <div class="kind">${c.kind}카드</div>
-        <div class="name">${c.name}</div>
-        <div class="linked">연결계좌 · ${accountNickname(c.account_id)} ${c.account_id}</div>`;
-      item.appendChild(visual);
-
-      const actions = document.createElement("div");
-      actions.className = "card-actions";
+      const [text, tone] = cardStatus(c);
       const lost = c.status === "LOST";
       const locked = c.status === "LOCKED";
-      actions.innerHTML = `
-        <button class="danger" ${lost ? "disabled" : ""} onclick="reportLost('${c.card_id}')">분실신고</button>
-        <button ${lost ? "disabled" : ""} onclick="toggleLock('${c.card_id}')">${locked ? "잠금해제" : "일시잠금"}</button>
-        <button ${lost ? "" : "disabled"} onclick="reissueCard('${c.card_id}')">재발급</button>`;
-      item.appendChild(actions);
+      wrap.append(h("article", { class: "card mini" },
+        h("div", { class: "mini-head" },
+          h("h3", { class: "t-title-md", text: c.name }),
+          badge(text, tone)),
+        h("div", {},
+          h("p", { text: `${c.kind}카드` }),
+          h("p", { class: "t-mono-sm muted", text: `연결 계좌 · ${accountNickname(c.account_id)} ${c.account_id}` })),
+        h("div", { class: "card-actions" },
+          h("button", { type: "button", class: "btn btn-outline btn-sm", disabled: lost, onclick: () => toggleLock(c.card_id) },
+            locked ? "잠금 해제" : "일시 잠금"),
+          h("button", { type: "button", class: "btn btn-danger btn-sm", disabled: lost, onclick: () => reportLost(c.card_id) }, "분실 신고"),
+          h("button", { type: "button", class: "btn btn-tonal btn-sm", disabled: !lost, onclick: () => reissueCard(c.card_id),
+            title: lost ? null : "분실 신고한 카드만 재발급할 수 있어요" }, "재발급 신청"),
+          h("button", { type: "button", class: "btn btn-text btn-sm push",
+            onclick: () => askAI(`${c.name} 재발급 배송지를 회사로 바꿔 줘`) }, "배송지 바꾸기 · AI 상담"))));
     });
+  }
+  function replaceCard(card) {
+    cards = cards.map((c) => (c.card_id === card.card_id ? card : c));
+    renderCards();
+    renderHomeCards();
   }
   async function reportLost(id) {
     try {
-      const card = await apiPost(`/api/cards/${id}/lost`);
-      cards = cards.map((c) => (c.card_id === id ? card : c));
-      renderCards();
+      const card = await apiPost(`/api/cards/${encodeURIComponent(id)}/lost`);
+      replaceCard(card);
       showToast(`${card.name} 분실신고가 접수되었습니다`);
     } catch (err) {
-      showToast(err.message);
+      reportActionError(err);
     }
   }
   async function toggleLock(id) {
     const current = cards.find((c) => c.card_id === id);
     const action = current.status === "LOCKED" ? "unlock" : "lock";
     try {
-      const card = await apiPost(`/api/cards/${id}/${action}`);
-      cards = cards.map((c) => (c.card_id === id ? card : c));
-      renderCards();
-      showToast(action === "lock" ? `${card.name}이 일시잠금 되었습니다` : `${card.name} 잠금이 해제되었습니다`);
+      const card = await apiPost(`/api/cards/${encodeURIComponent(id)}/${action}`);
+      replaceCard(card);
+      showToast(action === "lock" ? `${card.name} 일시잠금이 되었습니다` : `${card.name} 잠금이 해제되었습니다`);
     } catch (err) {
-      showToast(err.message);
+      reportActionError(err);
     }
   }
   async function reissueCard(id) {
-    // 배송지 선택 UI는 이번 범위에서 생략 — 항상 집으로 배송 신청(단순화)
+    // 화면에서는 집으로 배송 신청(단순화) — 배송지 바꾸기 · 신청 취소는 AI 상담(승인 카드)으로
     try {
-      await apiPost(`/api/cards/${id}/reissue`, { delivery_address: "HOME" });
+      await apiPost(`/api/cards/${encodeURIComponent(id)}/reissue`, { delivery_address: "HOME" });
       showToast("재발급 신청이 접수되었습니다 (배송지: 집)");
     } catch (err) {
-      showToast(err.message);
+      reportActionError(err);
     }
   }
 
@@ -1293,62 +1103,54 @@
     showView("bills");
   }
 
-  // 납부계좌: 모바일은 예전처럼 생활비 계좌로 고정, PC는 요약 영역의 select에서 고른 계좌
-  const billPayAccountId = () => (isDesktop() && document.getElementById("bill-account").value) || DEFAULT_BILL_ACCOUNT_ID;
-  let selectedBillIds = new Set();   // PC 표에서 체크한 청구서
+  const billPayAccountId = () => $("bill-account").value || DEFAULT_BILL_ACCOUNT_ID;
+  let selectedBillIds = new Set();   // 표에서 체크한 청구서
 
   function renderBills() {
     // 이미 납부돼 사라진 청구서는 선택에서도 뺀다
     selectedBillIds = new Set(bills.filter((b) => selectedBillIds.has(b.bill_id)).map((b) => b.bill_id));
 
     const total = bills.reduce((s, b) => s + b.amount, 0);
-    document.getElementById("bill-summary-label").textContent = `미납 청구서 ${bills.length}건`;
-    document.getElementById("bill-summary-amount").textContent = won(total);
-    const payAllBtn = document.getElementById("bill-pay-all");
+    $("bill-summary-label").textContent = `미납 청구서 ${bills.length}건`;
+    $("bill-summary-amount").textContent = won(total);
+    const payAllBtn = $("bill-pay-all");
     payAllBtn.disabled = bills.length === 0;
     payAllBtn.textContent = bills.length === 0 ? "미납 청구서가 없어요" : "전체 납부하기";
 
-    const select = document.getElementById("bill-account");
+    const select = $("bill-account");
     const prev = select.value;
-    select.innerHTML = accounts
-      .map((a) => `<option value="${a.account_id}">${a.nickname} · ${a.account_id} (${won(a.balance)})</option>`)
-      .join("");
+    select.replaceChildren(...accounts.map((a) =>
+      h("option", { value: a.account_id, text: `${a.nickname} · ${a.account_id} (${won(a.balance)})` })));
     const preferred = [prev, DEFAULT_BILL_ACCOUNT_ID].find((id) => id && accounts.some((a) => a.account_id === id));
     if (preferred) select.value = preferred;
 
-    const wrap = document.getElementById("bills-list");
-    wrap.innerHTML = "";
+    const wrap = $("bills-list");
+    wrap.replaceChildren();
+    if (bills.length === 0) {
+      wrap.append(h("tr", {}, h("td", { class: "table-empty", colspan: "6", text: "납부할 청구서가 없어요" })));
+    }
     bills.forEach((b) => {
-      const row = document.createElement("div");
-      row.className = "bill-row";
-      row.innerHTML = `
-        <input type="checkbox" class="bill-check d-only" aria-label="${b.name} 선택"
-               ${selectedBillIds.has(b.bill_id) ? "checked" : ""} onchange="toggleBill('${b.bill_id}', this.checked)" />
-        <div class="bill-info">
-          <div class="name">${b.name}</div>
-          <div class="due">납부기한 ${fmtDate(b.due_date)}</div>
-          <div class="amount">${won(b.amount)}</div>
-        </div>
-        <button class="pay-btn" onclick="payBill('${b.bill_id}')">납부하기</button>`;
-      wrap.appendChild(row);
+      wrap.append(h("tr", {},
+        h("td", { class: "chk" }, h("input", { type: "checkbox", class: "check bill-check", "aria-label": `${b.name} 선택`,
+          checked: selectedBillIds.has(b.bill_id), onchange: (e) => toggleBill(b.bill_id, e.target.checked) })),
+        h("td", { text: b.name }),
+        h("td", { class: "t-mono-sm muted nowrap", text: fmtDate(b.due_date) }),
+        h("td", { class: "r amt", text: won(b.amount) }),
+        h("td", {}, badge("미납", "warning")),
+        h("td", { class: "r" }, h("button", { type: "button", class: "btn btn-primary btn-sm", onclick: () => payBill(b.bill_id) }, "납부하기"))));
     });
-    if (bills.length === 0) wrap.innerHTML = `<div class="tx-empty">납부할 청구서가 없어요</div>`;
     renderBillSelection();
-
-    const bannerText = bills.length > 0
-      ? `${bills[0].name} ${won(bills[0].amount)}이 곧 청구될 예정이에요`
-      : "납부할 청구서가 없어요";
-    document.getElementById("dashboard-bill-text").textContent = bannerText;
+    renderHome();
   }
 
   function renderBillSelection() {
     const picked = bills.filter((b) => selectedBillIds.has(b.bill_id));
-    const btn = document.getElementById("bill-pay-selected");
+    const btn = $("bill-pay-selected");
     btn.disabled = picked.length === 0;
     btn.textContent = picked.length === 0
       ? "선택 납부하기"
       : `선택 ${picked.length}건 ${won(picked.reduce((s, b) => s + b.amount, 0))} 납부`;
-    const all = document.getElementById("bill-select-all");
+    const all = $("bill-select-all");
     all.checked = bills.length > 0 && picked.length === bills.length;
     all.disabled = bills.length === 0;
   }
@@ -1362,230 +1164,177 @@
     renderBillSelection();
   }
 
-  // 납부 실행은 한 곳으로 모은다: request()가 성공하면 계좌 잔액·청구서를 다시 불러 모든 화면을 갱신.
+  // 여러 건 납부의 결과(attempts: COMPLETED · FAILED(잔액 부족, 다음 건 계속) · UNPROCESSED)를 그대로 알린다
+  function payManySummary(data, allDone) {
+    const attempts = (data && data.attempts) || [];
+    const count = (outcome) => attempts.filter((a) => a.outcome === outcome).length;
+    const failed = count("FAILED");
+    const unprocessed = count("UNPROCESSED");
+    if (failed === 0 && unprocessed === 0) return allDone;
+    return [`${count("COMPLETED")}건 납부 완료`, failed && `${failed}건은 잔액이 모자라 못 냈어요`,
+      unprocessed && `${unprocessed}건은 처리되지 않았어요`].filter(Boolean).join(" · ");
+  }
+  // 납부 실행은 한 곳으로: 성공하면 계좌 잔액 · 청구서를 다시 불러 모든 화면을 갱신
   async function runBillPayment(request, doneMessage) {
     try {
-      await request();
+      const data = await request();
       await Promise.all([loadAccounts(), loadBills()]);
-      renderDashboard();
-      renderAccountsList();
       renderBills();
-      showToast(doneMessage);
+      showToast(typeof doneMessage === "function" ? doneMessage(data) : doneMessage);
     } catch (err) {
-      showToast(err.message);
+      reportActionError(err);
     }
   }
   const payMany = (ids) => () => apiPost("/api/bills/pay-all", { account_id: billPayAccountId(), bill_ids: ids });
 
   function payBill(id) {
-    return runBillPayment(() => apiPost(`/api/bills/${id}/pay`, { account_id: billPayAccountId() }), "납부가 완료되었습니다");
+    return runBillPayment(() => apiPost(`/api/bills/${encodeURIComponent(id)}/pay`, { account_id: billPayAccountId() }), "납부가 완료되었습니다");
   }
   function payAllBills() {
     if (bills.length === 0) return;
-    return runBillPayment(payMany(bills.map((b) => b.bill_id)), "전체 청구서 납부가 완료되었습니다");
+    return runBillPayment(payMany(bills.map((b) => b.bill_id)), (d) => payManySummary(d, "전체 청구서 납부가 완료되었습니다"));
   }
   function paySelectedBills() {
     if (selectedBillIds.size === 0) return;
-    return runBillPayment(payMany([...selectedBillIds]), "선택한 청구서 납부가 완료되었습니다");
+    return runBillPayment(payMany([...selectedBillIds]), (d) => payManySummary(d, "선택한 청구서 납부가 완료되었습니다"));
   }
 
-  /* ---------------- PC 셸: GNB / LNB / 페이지 제목·경로 ---------------- */
-  // 메뉴 정의 한 곳에서 GNB(대메뉴)·LNB(하위메뉴)·breadcrumb·활성 표시를 모두 만든다.
-  // views = 이 메뉴 항목이 "현재 위치"로 취급하는 화면들(이체는 4단계 화면이 전부 "계좌이체").
-  const SECTIONS = {
-    inquiry: { label: "조회", items: [
-      { label: "전체계좌조회", views: ["accounts"], go: () => showView("accounts") },
-      { label: "거래내역조회", views: ["account-detail"],
-        go: () => {
-          const id = currentAccountId || (accounts[0] && accounts[0].account_id);
-          return id ? openAccountDetail(id) : showView("accounts");
-        } },
-    ] },
-    transfer: { label: "이체", items: [
-      { label: "계좌이체", views: ["transfer-form", "transfer-recipient", "transfer-amount", "transfer-confirm", "transfer-done"], go: () => openTransfer() },
-    ] },
-    bills: { label: "공과금", items: [
-      { label: "청구서 납부", views: ["bills"], go: () => openBills() },
-    ] },
-    cards: { label: "카드", items: [
-      { label: "카드관리", views: ["cards"], go: () => openCards() },
-    ] },
-  };
-  const PAGE_TITLE_OVERRIDE = { "transfer-done": "이체 완료" };
-
-  function gnbGo(sectionKey) { return SECTIONS[sectionKey].items[0].go(); }
-
-  function findMenuFor(viewName) {
-    for (const [key, sec] of Object.entries(SECTIONS)) {
-      const item = sec.items.find((it) => it.views.includes(viewName));
-      if (item) return { key, sec, item };
-    }
-    return null; // 홈(대시보드) 등 메뉴에 속하지 않는 화면
-  }
-
-  function renderShell(viewName) {
-    const found = findMenuFor(viewName);
-    document.getElementById("phone").classList.toggle("no-lnb", !found);
-
-    document.getElementById("gnb-menu").innerHTML = Object.entries(SECTIONS)
-      .map(([key, sec]) => `<button class="${found && found.key === key ? "active" : ""}" onclick="gnbGo('${key}')">${sec.label}</button>`)
-      .join("");
-    if (!found) return;
-
-    document.getElementById("lnb-title").textContent = found.sec.label;
-    const list = document.getElementById("lnb-list");
-    list.innerHTML = "";
-    found.sec.items.forEach((it) => {
-      const btn = document.createElement("button");
-      btn.textContent = it.label;
-      btn.className = it === found.item ? "active" : "";
-      btn.onclick = () => it.go();
-      list.appendChild(btn);
-    });
-
-    const title = PAGE_TITLE_OVERRIDE[viewName] || found.item.label;
-    document.getElementById("page-title").textContent = title;
-    document.getElementById("page-crumbs").textContent = `홈 > ${found.sec.label} > ${found.item.label}`;
-  }
-
-  /* ---------------- 화면 전환 ---------------- */
-  function showView(name) {
-    renderShell(name);
-    document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
-    document.getElementById("view-" + name).classList.add("active");
-    document.querySelectorAll("#bottom-nav button").forEach((b) => b.classList.remove("active"));
-    const navMap = { dashboard: "dashboard", accounts: "accounts", "account-detail": "accounts", cards: "cards", bills: "bills",
-      "transfer-recipient": "transfer", "transfer-amount": "transfer", "transfer-confirm": "transfer", "transfer-done": "transfer" };
-    const nav = navMap[name];
-    if (nav) {
-      const btn = document.querySelector(`#bottom-nav button[data-nav="${nav}"]`);
-      if (btn) btn.classList.add("active");
-    }
-  }
-
-  /* ---------------- 이체 플로우 ---------------- */
-  // 받는사람 = 내 다른 계좌 + 타인 계좌(둘 다 실제 존재하는 계좌 — 백엔드 account.transfer는
-  // to_id에 소유권 검증이 아예 없어서 원래부터 타인 계좌로 이체 가능했음. 타인 계좌는
-  // /api/accounts/recipients가 닉네임만 내려줌(잔액은 프라이버시상 노출 안 함)).
+  /* ---------------- 이체 ---------------- */
+  // 받는 사람 = 내 다른 계좌 + 남의 계좌(데모 백엔드가 주는 목록 — 잔액 없이 계좌id · 별명만. 은행 백엔드는 501 로 주지 않음).
   let transfer = { fromId: null, to: null, amount: 0 };
-  let externalRecipients = [];
-  let recipientMode = "number"; // "number"(계좌번호 직접 입력, 기본) | "list"(저장된 목록에서 선택)
-  let recipientNumberInput = "";
-
-  async function loadRecipients() {
-    try {
-      externalRecipients = await apiGet("/api/accounts/recipients");
-    } catch (err) {
-      externalRecipients = [];
-      // 6단계: 은행 백엔드는 남의 계좌 목록을 주지 않는다(501, 설계) — 알림 없이 넘기고 받는 사람은 직접 입력·내 다른 계좌만
-      if (err.status !== 501) showToast(err.message);
-    }
-  }
-
-  function resetRecipientEntry() {
-    recipientMode = "number";
-    recipientNumberInput = "";
-    renderRecipientMode();
-    renderRecipientNumber();
-  }
-
-  // PC(>=1024px)는 한 페이지 폼, 모바일은 받는사람→금액→확인→완료 4단계. 상태(transfer)와 실행(doTransfer)은 공유.
-  const isDesktop = () => window.matchMedia("(min-width: 1024px)").matches;
 
   async function startTransfer(fromId) {
-    transfer = { fromId, to: null, amount: 0 };
+    transfer = { fromId: fromId || (accounts[0] ? accounts[0].account_id : null), to: null, amount: 0 };
     await loadRecipients();
-    if (isDesktop()) {
-      initTransferForm();
-      showView("transfer-form");
-      return;
-    }
-    resetRecipientEntry();
-    renderRecipients();
-    showView("transfer-recipient");
+    initTransferForm();
+    setTransferTab("now");
+    showView("transfer");
   }
-  function openTransfer() { return startTransfer(accounts[0] ? accounts[0].account_id : null); }
-  function openTransferFrom() { return startTransfer(currentAccountId); }
+  function openTransfer() { return startTransfer(currentAccountId || (accounts[0] ? accounts[0].account_id : null)); }
 
-  /* ---------------- 이체: PC 한 페이지 폼 ---------------- */
+  const TABS = ["now", "conditional", "split", "interbank"];
+  function setTransferTab(key, focus) {
+    TABS.forEach((k) => {
+      const tab = $("tab-" + k);
+      const on = k === key;
+      tab.setAttribute("aria-selected", String(on));
+      tab.tabIndex = on ? 0 : -1;
+      $("panel-" + k).hidden = !on;
+      if (on && focus) tab.focus();
+    });
+    $("transfer-done").hidden = true;
+    renderExamples();
+  }
+  document.querySelectorAll(".tab").forEach((tab) => {
+    tab.addEventListener("click", () => setTransferTab(tab.dataset.tab));
+    tab.addEventListener("keydown", (e) => {
+      const i = TABS.indexOf(tab.dataset.tab);
+      if (e.key === "ArrowRight") setTransferTab(TABS[(i + 1) % TABS.length], true);
+      else if (e.key === "ArrowLeft") setTransferTab(TABS[(i + TABS.length - 1) % TABS.length], true);
+    });
+  });
+
+  // AI 상담 패널에 넣을 예시 요청 — 별명은 지금 계좌 목록에서(금액은 고쳐 쓰라는 예시)
+  function exampleText(kind) {
+    const from = (accounts.find((a) => a.account_id === transfer.fromId) || accounts[0] || {}).nickname || "출금";
+    const others = accounts.map((a) => a.nickname).filter((n) => n !== from);
+    const to1 = others[0] || "받는";
+    if (kind === "conditional") return `${from} 계좌에 10만 원만 남기고 나머지를 ${to1} 계좌로 보내 줘`;
+    if (kind === "split") {
+      return others.length >= 2
+        ? `${from} 계좌에서 ${others[0]} 계좌에 5만 원, ${others[1]} 계좌에 3만 원 나눠 보내 줘`
+        : `${from} 계좌에서 여러 계좌로 나눠 보내 줘`;
+    }
+    return `${from} 계좌에서 다른 은행 계좌로 5만 원 보내 줘`;
+  }
+  function renderExamples() {
+    ["conditional", "split", "interbank"].forEach((k) => { $("ex-" + k).textContent = `예시 요청: "${exampleText(k)}"`; });
+  }
+
   const fromAccount = () => accounts.find((a) => a.account_id === transfer.fromId);
-  const tfEl = (id) => document.getElementById(id);
 
   function tfFillFromOptions() {
-    tfEl("tf-from").innerHTML = accounts
-      .map((a) => `<option value="${a.account_id}">${a.nickname} · ${a.account_id}  (${won(a.balance)})</option>`)
-      .join("");
-    if (transfer.fromId) tfEl("tf-from").value = transfer.fromId;
+    $("tf-from").replaceChildren(...accounts.map((a) =>
+      h("option", { value: a.account_id, text: `${a.nickname} · ${a.account_id}  (${won(a.balance)})` })));
+    if (transfer.fromId) $("tf-from").value = transfer.fromId;
   }
 
   function initTransferForm() {
-    tfEl("tf-to").value = "";
-    tfEl("tf-amount").value = "";
+    $("tf-to").value = "";
+    $("tf-amount").value = "";
     tfFillFromOptions();
     tfRenderRecipients();
     tfRefresh();
   }
 
   function tfRenderRecipients() {
-    const wrap = tfEl("tf-recipients");
-    wrap.innerHTML = "";
-    const add = (title, accountId) => {
-      const div = document.createElement("div");
-      div.className = "recipient-item";
-      div.dataset.id = accountId;
-      div.innerHTML = `<div><div class="name">${title}</div><div class="acc">브이뱅크 ${accountId}</div></div>`;
-      div.onclick = () => { tfEl("tf-to").value = accountId; tfRefresh(); };
-      wrap.appendChild(div);
+    const wrap = $("tf-recipients");
+    wrap.replaceChildren();
+    const add = (title, accountId, mine) => {
+      wrap.append(h("button", { type: "button", class: "chip", "data-id": accountId, "aria-pressed": "false",
+        onclick: () => { $("tf-to").value = accountId; tfRefresh(); } },
+        h("span", { class: "t-label-lg" }, title, mine ? " " : null, mine ? badge("내 계좌", "neutral") : null),
+        h("span", { class: "t-mono-sm muted", text: accountId })));
     };
-    accounts.filter((a) => a.account_id !== transfer.fromId).forEach((a) => add(`${a.nickname} 계좌 (내 계좌)`, a.account_id));
-    externalRecipients.forEach((r) => add(r.nickname, r.account_id));
+    accounts.filter((a) => a.account_id !== transfer.fromId).forEach((a) => add(`${a.nickname} 계좌`, a.account_id, true));
+    externalRecipients.forEach((r) => add(r.nickname, r.account_id, false));
+    if (!wrap.children.length) wrap.append(h("span", { class: "t-label-sm muted", text: "고를 수 있는 계좌가 없어요 — 계좌번호를 입력하세요" }));
   }
 
-  // 입력칸의 계좌번호를 검증해 transfer.to를 갱신하고 안내 문구를 돌려준다(모바일 confirmRecipientNumber와 같은 규칙).
+  // 계좌번호 확인 — 이미 받아 둔 "내 계좌"(accounts) + "남의 계좌"(externalRecipients) 안에 있는지로 판단.
+  // 실제 이체 때도 서버가 다시 확인하므로 여기서는 빠른 안내용.
+  function findAccountByNumber(accountId) {
+    const mine = accounts.find((a) => a.account_id === accountId);
+    if (mine) return { name: mine.nickname + " 계좌", accountId: mine.account_id };
+    const other = externalRecipients.find((r) => r.account_id === accountId);
+    if (other) return { name: other.nickname, accountId: other.account_id };
+    return null;
+  }
+  // 입력칸의 계좌번호를 확인해 transfer.to 를 갱신하고 안내 문구를 돌려준다
   function tfResolveTo() {
-    const s = tfEl("tf-to").value.trim();
+    const s = $("tf-to").value.trim();
     transfer.to = null;
-    if (!s) return { cls: "", msg: "계좌번호를 입력하거나 아래 목록에서 선택하세요" };
-    if (s === transfer.fromId) return { cls: "err", msg: "출금계좌와 같은 계좌예요. 다른 계좌를 입력해주세요" };
+    if (!s) return { cls: "", msg: "계좌번호를 입력하거나 아래 목록에서 고르세요" };
+    if (s === transfer.fromId) return { cls: "err", msg: "출금 계좌와 같은 계좌예요. 다른 계좌를 입력해주세요" };
     const found = findAccountByNumber(s);
     if (!found) return { cls: "err", msg: "일치하는 계좌가 없어요. 계좌번호를 확인해주세요" };
     transfer.to = { name: found.name, accountId: found.accountId };
-    return { cls: "ok", msg: `✓ ${found.name}` };
+    return { cls: "ok", msg: `받는 분 확인: ${found.name}` };
   }
 
   function tfRefresh() {
     const from = fromAccount();
-    tfEl("tf-from-hint").textContent = from ? `출금가능금액 ${won(from.balance)}` : "출금 가능한 계좌가 없어요";
+    $("tf-from-hint").textContent = from ? `출금가능금액 ${won(from.balance)}` : "출금 가능한 계좌가 없어요";
 
     const to = tfResolveTo();
-    const toHint = tfEl("tf-to-hint");
-    toHint.textContent = to.msg;
-    toHint.className = "tf-hint " + to.cls;
-    document.querySelectorAll("#tf-recipients .recipient-item").forEach((el) => {
-      el.classList.toggle("selected", !!transfer.to && el.dataset.id === transfer.to.accountId);
+    const toHint = $("tf-to-hint");
+    toHint.replaceChildren(...(to.cls === "ok" ? [icon("check"), to.msg] : [to.msg]));
+    toHint.className = "hint " + to.cls;
+    document.querySelectorAll("#tf-recipients .chip").forEach((el) => {
+      el.setAttribute("aria-pressed", String(!!transfer.to && el.dataset.id === transfer.to.accountId));
     });
 
     const over = !!from && transfer.amount > from.balance;
-    const amountHint = tfEl("tf-amount-hint");
-    amountHint.textContent = over ? "출금가능금액을 초과했어요" : transfer.amount > 0 ? won(transfer.amount) : "";
-    amountHint.className = "tf-hint " + (over ? "err" : "");
+    const amountHint = $("tf-amount-hint");
+    amountHint.textContent = over ? "출금가능금액을 넘었어요" : transfer.amount > 0 ? won(transfer.amount) : "";
+    amountHint.className = "hint " + (over ? "err" : "");
 
-    tfEl("tfs-from").textContent = from ? `${from.nickname} ${from.account_id}` : "-";
-    tfEl("tfs-to").textContent = transfer.to ? `${transfer.to.name} (${transfer.to.accountId})` : "-";
-    tfEl("tfs-amount").textContent = won(transfer.amount);
-    tfEl("tfs-after").textContent = from && !over ? won(from.balance - transfer.amount) : "-";
-    tfEl("tf-submit").disabled = !(from && transfer.to && transfer.amount > 0 && !over);
+    $("tfs-from").textContent = from ? `${from.nickname} ${from.account_id}` : "-";
+    $("tfs-to").textContent = transfer.to ? `${transfer.to.name} (${transfer.to.accountId})` : "-";
+    $("tfs-amount").textContent = won(transfer.amount);
+    $("tfs-after").textContent = from && !over ? won(from.balance - transfer.amount) : "-";
+    $("tf-submit").disabled = !(from && transfer.to && transfer.amount > 0 && !over);
   }
 
   function onTfFromChange(id) {
     transfer.fromId = id;
     tfRenderRecipients();
     tfRefresh();
+    renderExamples();
   }
   function onTfToInput() { tfRefresh(); }
-
   function syncTfAmountInput() {
-    tfEl("tf-amount").value = transfer.amount > 0 ? transfer.amount.toLocaleString("ko-KR") : "";
+    $("tf-amount").value = transfer.amount > 0 ? transfer.amount.toLocaleString("ko-KR") : "";
   }
   function onTfAmountInput(el) {
     transfer.amount = Number(el.value.replace(/\D/g, "").slice(0, 12)) || 0;
@@ -1596,21 +1345,21 @@
   function tfAllAmount() { const f = fromAccount(); transfer.amount = f ? f.balance : 0; syncTfAmountInput(); tfRefresh(); }
   function tfClearAmount() { transfer.amount = 0; syncTfAmountInput(); tfRefresh(); }
 
-  // 돈이 나가는 동작이라 실행 전에 한 번 더 확인 모달을 거친다(모바일의 "이체 확인" 화면에 해당).
+  // 돈이 나가는 동작이라 실행 전에 한 번 더 확인 창을 거친다
   function openTfModal() {
-    if (tfEl("tf-submit").disabled) return;
+    if ($("tf-submit").disabled) return;
     const from = fromAccount();
-    tfEl("tfm-amount").textContent = won(transfer.amount);
-    tfEl("tfm-from").textContent = `${from.nickname} ${from.account_id}`;
-    tfEl("tfm-to").textContent = `${transfer.to.name} (${transfer.to.accountId})`;
-    tfEl("tf-modal").classList.add("open");
-    tfEl("tfm-ok").focus();
+    $("tfm-amount").textContent = won(transfer.amount);
+    $("tfm-from").textContent = `${from.nickname} ${from.account_id}`;
+    $("tfm-to").textContent = `${transfer.to.name} (${transfer.to.accountId})`;
+    $("tf-modal").classList.add("open");
+    $("tfm-ok").focus();
   }
-  function closeTfModal() { tfEl("tf-modal").classList.remove("open"); }
+  function closeTfModal() { $("tf-modal").classList.remove("open"); }
   async function confirmTfTransfer() {
-    const btn = tfEl("tfm-ok");
+    const btn = $("tfm-ok");
     if (btn.disabled) return;
-    btn.disabled = true;      // 더블클릭으로 이체가 두 번 나가지 않게
+    btn.disabled = true;      // 두 번 눌러 이체가 두 번 나가지 않게
     closeTfModal();
     try {
       await doTransfer();
@@ -1620,153 +1369,29 @@
   }
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeTfModal(); });
 
-  function toggleRecipientMode() {
-    recipientMode = recipientMode === "number" ? "list" : "number";
-    renderRecipientMode();
-  }
-  function renderRecipientMode() {
-    const isNumber = recipientMode === "number";
-    document.getElementById("recipient-number-mode").style.display = isNumber ? "" : "none";
-    document.getElementById("recipient-list-mode").style.display = isNumber ? "none" : "";
-    document.getElementById("recipient-mode-link").textContent = isNumber ? "계좌선택" : "계좌번호 입력";
-  }
-  function renderRecipientNumber() {
-    document.getElementById("recipient-number-display").value = recipientNumberInput;
-    document.getElementById("recipient-number-hint").textContent =
-      recipientNumberInput.length === 0 ? "계좌번호를 입력해주세요" : "계좌번호를 계속 입력해주세요";
-  }
-  function onRecipientNumberTyped(value) {
-    // 화면 키패드로 눌러도, 직접 키보드로 입력해도 둘 다 같은 상태(recipientNumberInput)를
-    // 갱신 — 데모 계좌id가 "demo-acc-3"처럼 숫자만은 아니라서 숫자 키패드만으론 전부 입력 못 함.
-    recipientNumberInput = value;
-    document.getElementById("recipient-number-hint").textContent =
-      recipientNumberInput.length === 0 ? "계좌번호를 입력해주세요" : "계좌번호를 계속 입력해주세요";
-  }
-  function recipientDigit(d) {
-    recipientNumberInput += d;
-    renderRecipientNumber();
-  }
-  function recipientBackspace() {
-    recipientNumberInput = recipientNumberInput.slice(0, -1);
-    renderRecipientNumber();
-  }
-  function recipientClear() {
-    recipientNumberInput = "";
-    renderRecipientNumber();
-  }
-  // 계좌번호 유효성 검증 — 이미 로드해둔 "내 계좌"(accounts) + "타인 계좌"(externalRecipients)
-  // 안에 있는지로 판단(이 데모엔 두 목록 밖의 계좌 자체가 없음). 실제 이체 실행 시에도
-  // 서버(account.transfer)가 다시 한 번 존재 여부를 확인하므로, 여기서는 빠른 사용자 피드백용.
-  function findAccountByNumber(accountId) {
-    const mine = accounts.find((a) => a.account_id === accountId);
-    if (mine) return { name: mine.nickname + " 계좌", accountId: mine.account_id };
-    const other = externalRecipients.find((r) => r.account_id === accountId);
-    if (other) return { name: other.nickname, accountId: other.account_id };
-    return null;
-  }
-  function confirmRecipientNumber() {
-    const accountId = recipientNumberInput.trim();
-    if (!accountId) {
-      showToast("계좌번호를 입력해주세요");
-      return;
-    }
-    if (accountId === transfer.fromId) {
-      showToast("출금계좌와 같은 계좌예요. 다른 계좌번호를 입력해주세요");
-      return;
-    }
-    const found = findAccountByNumber(accountId);
-    if (!found) {
-      showToast("유효하지 않은 계좌번호예요. 다시 확인해주세요");
-      return;
-    }
-    selectRecipient(found.name, found.accountId);
-  }
-  function selectRecipient(name, accountId) {
-    transfer.to = { name, accountId };
-    transfer.amount = 0;
-    const from = accounts.find((x) => x.account_id === transfer.fromId);
-    document.getElementById("amount-to").textContent = name + "님께";
-    document.getElementById("amount-avail").textContent = "출금가능금액 " + won(from.balance);
-    renderAmount();
-    document.getElementById("amount-confirm").disabled = true;
-    showView("transfer-amount");
-  }
-  function renderRecipients() {
-    const wrap = document.getElementById("recipient-list");
-    wrap.innerHTML = "";
-
-    const myOthers = accounts.filter((a) => a.account_id !== transfer.fromId);
-    myOthers.forEach((a) => {
-      const div = document.createElement("div");
-      div.className = "recipient-item";
-      div.innerHTML = `<div><div class="name">${a.nickname} 계좌 (내 계좌)</div><div class="acc">브이뱅크 ${a.account_id}</div></div><span>&#8250;</span>`;
-      div.onclick = () => selectRecipient(a.nickname + " 계좌", a.account_id);
-      wrap.appendChild(div);
-    });
-
-    externalRecipients.forEach((r) => {
-      const div = document.createElement("div");
-      div.className = "recipient-item";
-      div.innerHTML = `<div><div class="name">${r.nickname}</div><div class="acc">브이뱅크 ${r.account_id}</div></div><span>&#8250;</span>`;
-      div.onclick = () => selectRecipient(r.nickname, r.account_id);
-      wrap.appendChild(div);
-    });
-  }
-  function renderAmount() {
-    document.getElementById("amount-num").textContent = won(transfer.amount);
-    document.getElementById("amount-confirm").disabled = transfer.amount <= 0;
-  }
-  function typeDigit(d) {
-    const from = accounts.find((a) => a.account_id === transfer.fromId);
-    const next = transfer.amount * 10 + Number(d);
-    if (next > from.balance) return;
-    transfer.amount = next;
-    renderAmount();
-  }
-  function addAmount(v) {
-    const from = accounts.find((a) => a.account_id === transfer.fromId);
-    transfer.amount = Math.min(from.balance, transfer.amount + v);
-    renderAmount();
-  }
-  function setAmount(kind) {
-    const from = accounts.find((a) => a.account_id === transfer.fromId);
-    if (kind === "all") transfer.amount = from.balance;
-    renderAmount();
-  }
-  function clearAmount() { transfer.amount = 0; renderAmount(); }
-  function backspaceAmount() {
-    transfer.amount = Math.floor(transfer.amount / 10);
-    renderAmount();
-  }
-  function goConfirm() {
-    const from = accounts.find((a) => a.account_id === transfer.fromId);
-    document.getElementById("confirm-num").textContent = won(transfer.amount);
-    document.getElementById("confirm-from").textContent = `브이뱅크 ${from.nickname} ${from.account_id}`;
-    document.getElementById("confirm-to").textContent = `${transfer.to.name} 계좌 (${transfer.to.accountId})`;
-    showView("transfer-confirm");
-  }
   async function doTransfer() {
     try {
       accounts = await apiPost("/api/transfer", {
         from_id: transfer.fromId, to_id: transfer.to.accountId, amount: transfer.amount,
       });
-      renderDashboard();
-      renderAccountsList();
-      document.getElementById("done-headline").textContent =
-        `${transfer.to.name} 계좌로 ${won(transfer.amount)} 이체가 완료되었습니다`;
-      showView("transfer-done");
+      renderBills();   // 납부 계좌 목록의 잔액까지 — renderHome() 도 부른다
+      $("done-headline").textContent = `${won(transfer.amount)} 이체가 완료되었습니다`;
+      $("done-sub").textContent = `받는 분 ${transfer.to.name} (${transfer.to.accountId}) · 수수료 면제`;
+      TABS.forEach((k) => { $("panel-" + k).hidden = true; });
+      $("transfer-done").hidden = false;
     } catch (err) {
-      showToast(err.message);
+      reportActionError(err);
     }
   }
 
-  /* ---------------- 챗봇 (기존 로직 그대로 유지) ---------------- */
+  /* ---------------- AI 상담 ---------------- */
   const log = document.getElementById("log");
   const form = document.getElementById("form");
   const input = document.getElementById("input");
   const sendBtn = document.getElementById("send");
   let threadId = null;
   let chatStarted = false;
+  let pollTimer = null;
 
   // 6단계: 답의 마크다운을 안전하게 — HTML 을 먼저 이스케이프한 뒤 굵게(**) · 인라인 코드(`) · 목록(- · * · 1.,
   // 들여 쓴 줄은 바로 앞 항목의 하위 목록 — 2단계까지) · 줄바꿈만 태그로 바꾼다.
@@ -1827,47 +1452,106 @@
   }
   // (md-end)
 
+  function scrollLog() { log.scrollTo({ top: log.scrollHeight, behavior: "smooth" }); }
+
+  // 서버가 답 끝에 붙이는 영수증 줄(orchestration/sentences.py RECEIPT_PREFIX) — 글자는 그대로, 상태를 배지로도
+  const RECEIPT_PREFIX = "[처리 결과]";
+  function receiptStatus(line) {
+    if (/· 완료$/.test(line)) return ["완료", "success"];
+    if (line.includes("· 처리 중")) return ["처리 중", "warning"];
+    if (line.includes("· 실패")) return ["실패", "error"];
+    if (line.includes("· 취소")) return ["취소", "neutral"];
+    return ["결과", "neutral"];
+  }
   function addMessage(text, who) {
-    const div = document.createElement("div");
-    div.className = "msg " + who;
-    if (who === "bot") {
-      div.classList.add("md");
-      div.innerHTML = renderMarkdown(text);
-    } else {
-      div.textContent = text;
+    if (who !== "bot") {
+      log.append(h("div", { class: "msg " + who, text }));
+      scrollLog();
+      return;
     }
-    log.appendChild(div);
-    div.scrollIntoView({ behavior: "smooth", block: "end" });
+    // 끝에 이어 붙은 영수증 줄만 따로 떼어 결과 상자로(글자는 그대로 textContent), 나머지는 마크다운
+    const lines = String(text ?? "").split(/\r?\n/);
+    const receipts = [];
+    while (lines.length && lines[lines.length - 1].startsWith(RECEIPT_PREFIX)) receipts.unshift(lines.pop());
+    const body = lines.join("\n");
+    if (body.trim() || receipts.length === 0) {
+      const div = h("div", { class: "msg bot md" });
+      div.innerHTML = renderMarkdown(body);
+      log.append(div);
+    }
+    receipts.forEach((line) => {
+      const [label, tone] = receiptStatus(line);
+      log.append(h("div", { class: "result-box", role: "status" }, h("p", { text: line }), badge(label, tone)));
+    });
+    scrollLog();
   }
 
+  // 3단계 후속 메시지(처리 중이던 다른 은행 이체가 확정됨) — 눈에 띄는 알림 상자로
+  function addFollowup(text) {
+    const failed = /실패/.test(text);
+    const body = h("div", { class: "md" });
+    body.innerHTML = renderMarkdown(text);
+    log.append(h("div", { class: "followup" + (failed ? " fail" : ""), role: "status" },
+      h("div", { class: "followup-head" }, icon("bell"), h("span", { class: "t-label-lg", text: "후속 알림" }),
+        badge(failed ? "실패" : "확정", failed ? "error" : "success")),
+      body));
+    scrollLog();
+    if (!isDesktop() && !$("chat-panel").classList.contains("open")) {
+      $("fab-dot").hidden = false;
+      $("chat-fab").setAttribute("aria-label", "AI 상담 열기 — 새 후속 알림");
+    }
+  }
+
+  // 승인 카드: 서버가 준 사람 말 요약을 글자 그대로(무엇을 · 어디서 → 어디로 · 얼마가 한 줄에 들어 있음)
   function addConfirmCard(question) {
-    const div = document.createElement("div");
-    div.className = "confirm-card";
+    const div = h("article", { class: "approval", "aria-label": "승인 요청" });
+    const status = badge("승인 대기", "info");
+    div.append(h("div", { class: "approval-head" },
+      h("h3", { class: "approval-title t-title-md" }, icon("shield"), "승인 요청"), status));
     const q = document.createElement("div");
     q.className = "q";
     q.textContent = question; // 6단계: 사람 말 요약(내부 이름 · 사전 없음), HTML 로 해석하지 않음
-    div.appendChild(q);
-    ["승인", "거절", "다시 말할게요"].forEach((label) => {
-      const btn = document.createElement("button");
-      btn.className = "opt";
-      btn.textContent = label;
+    div.append(q);
+    const actions = h("div", { class: "approval-actions" });
+    [["승인", "btn-primary grow", "승인함", "success"], ["거절", "btn-danger", "거절함", "error"],
+      ["다시 말할게요", "btn-outline", "다시 말하는 중", "neutral"]].forEach(([label, cls, doneText, tone]) => {
+      const btn = h("button", { type: "button", class: `btn ${cls} opt` }, label);
       btn.onclick = () => {
         div.querySelectorAll(".opt").forEach((b) => (b.disabled = true));
+        setBadge(status, doneText, tone);
         const reply = label === "다시 말할게요" ? "" : label === "승인" ? "응 진행해줘" : "아니 취소할게";
         if (reply) sendMessage(reply, true);
+        else input.focus();
       };
-      div.appendChild(btn);
+      actions.append(btn);
     });
-    log.appendChild(div);
-    div.scrollIntoView({ behavior: "smooth", block: "end" });
+    div.append(actions);
+    log.append(div);
+    scrollLog();
   }
 
+  function setChatState(text, tone) { setBadge($("chat-state"), text, tone); }
+
   async function initChat() {
-    const res = await fetch("/api/session", { method: "POST" });
-    const data = await res.json();
-    threadId = data.thread_id;
+    setChatState("연결 중", "neutral");
+    try {
+      const res = await fetch("/api/session", { method: "POST" });
+      const data = await res.json();
+      threadId = data.thread_id;
+    } catch (err) {
+      chatStarted = false; // 다음에 열거나 보낼 때 다시 시도
+      setChatState("연결 안 됨", "error");
+      return;
+    }
+    setChatState("상담 가능", "success");
     addMessage("안녕하세요! 계좌·카드·청구서 관련 요청을 말씀해주세요.", "bot");
-    setInterval(pollFollowups, 4000);
+    if (!pollTimer) pollTimer = setInterval(pollFollowups, 4000);
+  }
+  function ensureChat() {
+    if (!chatStarted) {
+      chatStarted = true;
+      initChat();
+    }
   }
 
   // 3단계: "처리 중"이던 다른 은행 이체가 확정되면 서버가 후속 메시지를 한 번만 준다 — 몇 초마다 가볍게 묻는다.
@@ -1880,7 +1564,7 @@
       const res = await fetch(`/api/threads/${threadId}/followups`);
       if (!res.ok) return;
       const data = await res.json();
-      (data.messages || []).forEach((m) => addMessage(m, "bot"));
+      (data.messages || []).forEach((m) => addFollowup(m));
       if ((data.messages || []).length) refreshFromServer();
     } catch (err) {
       // 조회 실패는 조용히 넘기고 다음 주기에 다시
@@ -1889,8 +1573,8 @@
     }
   }
 
-  // 화면 밖(챗봇)에서 데이터가 바뀐 뒤 계좌·카드·청구서를 다시 받아 지금 보고 있는 화면까지 갱신.
-  // 갱신 실패는 조용히 무시한다 — 챗봇 대화 자체는 이미 정상 처리됐고, 다음 화면 이동 때 다시 불러온다.
+  // 화면 밖(상담)에서 데이터가 바뀐 뒤 계좌 · 카드 · 청구서를 다시 받아 지금 보는 화면까지 갱신(잔액 새로 고침).
+  // 갱신 실패는 조용히 무시한다 — 대화 자체는 이미 처리됐고, 다음 화면 이동 때 다시 불러온다.
   let refreshSeq = 0;
   async function refreshFromServer() {
     const seq = ++refreshSeq;
@@ -1903,25 +1587,26 @@
     if (seq !== refreshSeq) return;   // 더 나중에 시작한 갱신이 있으면 이 결과는 버린다
     [accounts, cards, bills] = fresh;
 
-    renderDashboard();
-    renderAccountsList();
     renderCards();
-    renderBills();
+    renderBills();   // renderHome() 까지 부른다
 
-    const active = document.querySelector(".view.active").id;
-    if (active === "view-account-detail" && currentAccountId) {
-      openAccountDetail(currentAccountId);   // 잔액·거래내역 다시 조회
-    } else if (active === "view-transfer-form") {
-      // 입력 중인 값은 지우지 않고 출금계좌 목록·잔액만 새로 반영
+    if (currentView === "home" && currentAccountId) {
+      selectAccount(currentAccountId, { keepFilter: true });   // 잔액 · 거래내역 다시 조회
+    } else if (currentView === "transfer") {
+      // 입력 중인 값은 지우지 않고 출금 계좌 목록 · 잔액만 새로 반영
       tfFillFromOptions();
       tfRefresh();
     }
   }
 
   async function sendMessage(text, skipEcho) {
-    if (!text || !threadId) return;
+    if (!text) return;
+    if (!threadId) { ensureChat(); showToast("상담에 연결하는 중이에요. 잠시 뒤 다시 보내 주세요"); return; }
     if (!skipEcho) addMessage(text, "user");
     sendBtn.disabled = true;
+    const typing = h("div", { class: "msg bot typing", text: "답을 만드는 중…" });
+    log.append(typing);
+    scrollLog();
     try {
       const res = await fetch(`/api/chat/${threadId}`, {
         method: "POST",
@@ -1930,15 +1615,17 @@
       });
       if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
+      typing.remove();
       if (data.waiting_for_confirmation) {
         addConfirmCard(data.reply);
       } else {
         addMessage(data.reply, "bot");
-        // 챗봇이 이체·카드잠금·납부 등을 실행했을 수 있으니 화면 데이터를 서버 기준으로 맞춘다
+        // 상담이 이체 · 카드 잠금 · 납부 등을 실행했을 수 있으니 화면 데이터를 서버 기준으로 맞춘다
         // (서버 응답엔 "무엇이 바뀌었는지" 신호가 없어서 조회 3건을 통째로 다시 받는다).
         refreshFromServer();
       }
     } catch (err) {
+      typing.remove();
       addMessage("오류가 발생했습니다. 잠시 후 다시 시도해주세요.", "bot");
     } finally {
       sendBtn.disabled = false;
@@ -1953,97 +1640,52 @@
     sendMessage(text, false);
   });
 
+  // 업무 화면의 "AI 상담으로 하기": 예시 요청을 입력칸에 채워 넣기만 한다(보내기 · 실행은 사람이, 실행은 승인 카드로)
+  let flashTimer = null;
+  function askAI(text) {
+    openChat();
+    input.value = text;
+    input.focus();
+    input.setSelectionRange(text.length, text.length);
+    form.classList.add("flash");
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => form.classList.remove("flash"), 1200);
+  }
+
   function openChat() {
-    document.getElementById("chat-panel").classList.add("open");
-    if (!chatStarted) {
-      chatStarted = true;
-      initChat();
-    }
+    $("chat-panel").classList.add("open");
+    if (!isDesktop()) document.body.classList.add("chat-open");
+    $("chat-fab").setAttribute("aria-expanded", "true");
+    $("fab-dot").hidden = true;
+    $("chat-fab").setAttribute("aria-label", "AI 상담 열기");
+    ensureChat();
   }
   function closeChat() {
-    document.getElementById("chat-panel").classList.remove("open");
+    $("chat-panel").classList.remove("open");
+    document.body.classList.remove("chat-open");
+    $("chat-fab").setAttribute("aria-expanded", "false");
+    $("chat-fab").focus();
   }
+  // 넓은 화면은 패널이 늘 보이므로 바로 상담을 연결한다(좁은 화면은 버튼을 눌렀을 때)
+  window.matchMedia("(min-width: 1024px)").addEventListener("change", (e) => {
+    if (e.matches) { document.body.classList.remove("chat-open"); ensureChat(); }
+    else if (!$("chat-panel").classList.contains("open")) document.body.classList.remove("chat-open");
+  });
 
-  /* ---------------- 챗 창 드래그 이동 (PC 전용) ---------------- */
-  // 헤더를 잡고 끌면 창이 움직인다. 위치는 left/top(px)로 잡고 화면 밖으로 못 나가게 자른다.
-  // 모바일(전체 화면 패널)에서는 인라인 위치를 걷어내 기존 레이아웃을 그대로 쓴다.
-  const CHAT_POS_KEY = "chatPanelPos";
-  function initChatDrag() {
-    const panel = document.getElementById("chat-panel");
-    const header = panel.querySelector(".chat-header");
-    let drag = null;   // { dx, dy } 포인터와 창 좌상단 사이 간격
-
-    const clamp = (v, min, max) => Math.min(Math.max(v, min), Math.max(min, max));
-    // 창이 닫혀 있으면(display: none) 크기가 0으로 잡히므로 CSS에 정한 크기(380 x 최대 600)를 대신 쓴다
-    const size = () => ({
-      w: panel.offsetWidth || 380,
-      h: panel.offsetHeight || Math.min(600, window.innerHeight - 140),
-    });
-    const place = (x, y) => {
-      const { w, h } = size();
-      panel.style.right = "auto";
-      panel.style.bottom = "auto";
-      panel.style.left = clamp(x, 0, window.innerWidth - w) + "px";
-      panel.style.top = clamp(y, 0, window.innerHeight - h) + "px";
-    };
-    const reset = () => { ["left", "top", "right", "bottom"].forEach((p) => panel.style.removeProperty(p)); };
-    const savePos = () => {
-      try { localStorage.setItem(CHAT_POS_KEY, JSON.stringify({ x: parseFloat(panel.style.left), y: parseFloat(panel.style.top) })); } catch (e) {}
-    };
-    // 저장된 위치를 복원하거나, 창 크기가 바뀌었을 때 화면 안으로 다시 넣는다
-    const sync = () => {
-      if (!isDesktop()) { reset(); return; }
-      let pos = null;
-      if (panel.style.left) pos = { x: parseFloat(panel.style.left), y: parseFloat(panel.style.top) };
-      else { try { pos = JSON.parse(localStorage.getItem(CHAT_POS_KEY)); } catch (e) {} }
-      if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) place(pos.x, pos.y);
-    };
-
-    header.addEventListener("pointerdown", (e) => {
-      if (!isDesktop() || e.button !== 0 || e.target.closest("button")) return;
-      const r = panel.getBoundingClientRect();
-      drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
-      header.setPointerCapture(e.pointerId);
-      panel.classList.add("dragging");
-      place(r.left, r.top);
-    });
-    header.addEventListener("pointermove", (e) => {
-      if (drag) place(e.clientX - drag.dx, e.clientY - drag.dy);
-    });
-    const end = () => {
-      if (!drag) return;
-      drag = null;
-      panel.classList.remove("dragging");
-      savePos();
-    };
-    header.addEventListener("pointerup", end);
-    header.addEventListener("pointercancel", end);
-    // 더블클릭하면 기본 위치(우측 하단)로 되돌린다
-    header.addEventListener("dblclick", (e) => {
-      if (!isDesktop() || e.target.closest("button")) return;
-      reset();
-      try { localStorage.removeItem(CHAT_POS_KEY); } catch (err) {}
-    });
-
-    window.addEventListener("resize", sync);
-    // PC↔모바일 경계를 넘을 때(창 크기 조절, 기기 회전 등)는 미디어쿼리 변화를 직접 듣는 게 확실하다
-    window.matchMedia("(min-width: 1024px)").addEventListener("change", sync);
-    sync();
-  }
-  initChatDrag();
-
-  /* ---------------- 초기화 ---------------- */
+  /* ---------------- 처음 ---------------- */
   (async () => {
     try {
-      await Promise.all([loadAccounts(), loadBills(), loadRecipients()]);
-      renderDashboard();
-      renderAccountsList();
-      renderBills();
+      await Promise.all([loadAccounts(), loadBills(), loadCards(), loadRecipients()]);
     } catch (err) {
       showToast(err.message);
     }
-    showView("dashboard");
+    renderCards();
+    renderBills();
+    showView("home");
+    if (accounts[0]) selectAccount(accounts[0].account_id);
+    else renderTransactions();
   })();
+  if (isDesktop()) ensureChat();
 </script>
 </body>
 </html>
