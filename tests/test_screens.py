@@ -2,6 +2,7 @@
 웹 화면(받는 사람 501 · 마크다운) 배선. LLM · DB 없음."""
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -212,6 +213,22 @@ def test_chat_page_skips_501_recipients_and_renders_markdown_safely():
     assert "err.status !== 501" in html  # 은행 백엔드의 받는 사람 목록 501 은 알림 없이
     assert "function renderMarkdown" in html and "escapeHtml(clean).split" in html  # 이스케이프 먼저(결과는 아래 node 시험)
     assert "q.textContent = question" in html  # 승인 카드는 글자 그대로(HTML 해석 안 함)
+
+
+def test_pages_put_server_text_as_text_and_load_nothing_from_outside():
+    """12-04 화면 다시 그리기(design/stitch_1204/BRIEF.md): 서버 · 사용자 글(계좌 별명 — 상담으로 바꿀 수 있음 · 추적 원문)은
+    텍스트 노드로만 넣는다. 고객 웹의 innerHTML 은 renderMarkdown(먼저 이스케이프) 결과뿐, 운영자 추적은 innerHTML 이 없다.
+    시안의 Tailwind CDN · Google Fonts · Material Symbols 같은 바깥 런타임은 넣지 않는다."""
+    chat = (STATIC / "chat.html").read_text(encoding="utf-8")
+    ops = (STATIC / "ops.html").read_text(encoding="utf-8")
+    assigned = re.findall(r"\.innerHTML\s*=\s*([^;]+);", chat)
+    assert assigned and all(v.startswith("renderMarkdown(") for v in assigned), assigned
+    assert not re.search(r"\.innerHTML\s*=", ops)
+    for html in (chat, ops):
+        assert not re.search(r"insertAdjacentHTML|outerHTML\s*=|document\.write", html)
+        assert not re.search(r"<(?:script|link|img|iframe)\b[^>]*\b(?:src|href)\s*=", html)  # 바깥 JS · CSS · 글꼴 · 그림 없음
+        assert "@import" not in html and "url(" not in html
+        assert not re.search(r"cdn\.|googleapis|gstatic|material-symbols", html, re.IGNORECASE)
 
 
 _MD_CASES = {
